@@ -36,7 +36,8 @@ or invoking a model for the ping. It also invokes `ask_user` directly through th
 both user-input and structured elicitation callbacks without model inference.
 It reproduces the standalone extension-initializer failure in an isolated experimental profile and
 verifies that `RequestExtensions = false` avoids it. Create/resume flag serialization is additionally
-checked by the fake-runtime service tests; the native check does not perform authenticated inference.
+checked by the fake-runtime service tests; the native check does not perform authenticated inference
+or saved-session resume.
 It uses isolated runtime state and disables logged-in
 user authentication. It does not alter the real RepoYak host, registrations, or conversations.
 It also launches the installed host on a temporary loopback port with a new registry, checks health
@@ -120,6 +121,11 @@ tag pushes. Public package publication requires an explicit dispatch with `publi
 ## Updating an installed tool
 
 After publication, stop the host before updating its installed files:
+
+Preview.6 migrates persistent `history.db` files to schema version 2 for physical-session history.
+Back up the stopped host's configuration and state directory before upgrading. Older versions
+cannot read schema version 2; rollback requires the pre-upgrade backup and will lose any history
+recorded after that backup. Saved registrations, agent IDs, and conversations are not renamed.
 
 ```powershell
 repoyak stop
