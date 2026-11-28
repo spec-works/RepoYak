@@ -54,40 +54,47 @@ public sealed class RepositoryKnowledgeTests : IDisposable
         Assert.Contains("current migration milestone", context);
     }
 
-    [Fact]
-    public void Identity_UsesReadmeHeadingAndOpeningDescription()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Identity_UsesFolderNameAndReadmeDescription(bool trailingSeparator)
     {
-        CreateFile(
-            "README.md",
+        var workspace = Directory.CreateDirectory(Path.Combine(_root, "Acme Workspace")).FullName;
+        File.WriteAllText(
+            Path.Combine(workspace, "README.md"),
             "# Acme API\n\nA small API for managing useful things.\n\n## Details\nMore information.\n");
 
-        var identity = new RepositoryKnowledge(_root).Identity;
+        var identity = new RepositoryKnowledge(
+            trailingSeparator ? workspace + Path.DirectorySeparatorChar : workspace).Identity;
 
-        Assert.Equal("Acme API", identity.Name);
+        Assert.Equal("Acme Workspace", identity.Name);
         Assert.Equal("A small API for managing useful things.", identity.Description);
     }
 
     [Fact]
-    public void Identity_FallsBackToGenericAgentNameWhenReadmeIsMissing()
+    public void Identity_UsesFolderNameWithoutCreatingWorkspaceFilesWhenReadmeIsMissing()
     {
         var identity = new RepositoryKnowledge(_root).Identity;
 
-        Assert.Equal("Agent", identity.Name);
+        Assert.Equal(Path.GetFileName(_root), identity.Name);
         Assert.Equal("An agentic assistant grounded in configured workspace content.", identity.Description);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_root));
     }
 
-    [Fact]
-    public void Identity_PrefersAgentProfileOverReadme()
+    [Theory]
+    [InlineData("""{"name":"Configured Agent","description":"Uses curated portfolio knowledge."}""")]
+    [InlineData("invalid JSON")]
+    public void Identity_IgnoresLegacyAgentProfile(string profile)
     {
         CreateFile("README.md", "# README Name\n\nREADME description.\n");
         CreateFile(
             ".agent/agent-profile.json",
-            """{"name":"Configured Agent","description":"Uses curated portfolio knowledge."}""");
+            profile);
 
         var identity = new RepositoryKnowledge(_root).Identity;
 
-        Assert.Equal("Configured Agent", identity.Name);
-        Assert.Equal("Uses curated portfolio knowledge.", identity.Description);
+        Assert.Equal(Path.GetFileName(_root), identity.Name);
+        Assert.Equal("README description.", identity.Description);
     }
 
     [Fact]
@@ -97,7 +104,7 @@ public sealed class RepositoryKnowledgeTests : IDisposable
         var repository = new RepositoryKnowledge(_root);
 
         Assert.False(repository.IsGitRepository);
-        Assert.Equal("IANA workspace", repository.Identity.Name);
+        Assert.Equal(Path.GetFileName(_root), repository.Identity.Name);
         Assert.Contains("Media type registration reviews.", repository.BuildContext("registration"));
     }
 

@@ -181,6 +181,13 @@ run `list` before retrying rather than creating duplicate registrations.
 
 ### IDs and configuration
 
+Choose public card and catalog names with `--id` when adding the agent. Without `--id`, the routing
+ID is generated as `persona-folder` and the display name is `persona(folder)`, or both use the folder without
+a persona. This choice is saved as `idWasExplicit`; older registrations lacking that field use
+their saved IDs as names. README headings do not override the name. Descriptions
+use README prose or a generic fallback. RepoYak does not read `agent-profile.json` or require
+its own metadata files inside the workspace; host configuration and state stay outside it by default.
+
 Use `--persona <installed-custom-agent-name>` to select an optional persona independently of
 the friendly ID. `--id` and `--persona` may appear in either order. The name is persisted and
 reported by `list`; absent means the default agent. SDK-native discovery resolves installed
@@ -198,6 +205,7 @@ such as Work IQ. Workspace and tool restrictions still apply. Do not promise tho
 merely because `--persona margo` is configured.
 
 - The folder name becomes a lowercase hyphen-separated ID: `AI Catalog` -> `ai-catalog`.
+  With a persona, it is prefixed: `--persona margo` in `portfolio` -> `margo-portfolio`.
   `--id` overrides it. IDs are 1-64 lowercase ASCII letters/digits separated by single hyphens.
 - Duplicate IDs and workspace paths are rejected, not silently renamed.
 - Management uses a same-OS-user named pipe, not an HTTP administration API.
@@ -268,7 +276,8 @@ The persisted host ID keeps this local publisher identity stable across restarts
 address changes. It replaces the old `urn:agentdock:{hostId}:agent:{agentId}` entry format;
 refresh cached catalogs and stored entry references. Registration IDs and routes are unchanged.
 
-Catalogs declare `specVersion: "0.9"` and use the Spec-Works AI Catalog library for models,
+Catalogs declare `specVersion: "1.0"` and use the Spec-Works AI Catalog 0.8.0 library, which accepts
+both `"0.9"` and `"1.0"` labels on input and emits `"1.0"`, for models,
 structural validation, and serialization. This replaces the former `"1.0"` label without changing
 routes. Structural validation is not signature/trust verification.
 
@@ -412,6 +421,14 @@ requested `sessionMode`, but `effectiveSessionMode` remains `single`, with a sta
 Do not promise daily rotation, generated memories, or model history-recall tools yet.
 Task archives filter known local MCP auth details, not arbitrary pasted secrets; keep live ledgers
 on local disk. Storage failures block new work until repair/restart. Export/deletion UI is not yet provided.
+
+Persistent mode also records physical sessions and actual task/session execution segments. Explicit
+rotation retains older records; failed resume never silently creates a replacement. Legacy pointer
+imports keep unknown dates, and restart never replays interrupted segments. The archived conversation
+projection is only sanitized public task messages/results, with source labels and partial coverage;
+it is not a full SDK transcript or pre-upgrade backfill. Session metadata reads are host-internal:
+do not invent a session CLI command or promise date-recall tools, daily rotation, or generated memories.
+Volatile mode still uses its saved session pointer; re-enabling imports that latest selection.
 
 ## Safety
 

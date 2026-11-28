@@ -2,7 +2,8 @@ using GitHub.Copilot;
 
 namespace RepoYak.Api;
 
-public sealed class SharedCopilotRuntime(ILogger<SharedCopilotRuntime> logger) : IAsyncDisposable
+public sealed class SharedCopilotRuntime(ILogger<SharedCopilotRuntime> logger,
+    Func<CopilotClient>? clientFactory = null) : IAsyncDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private CopilotClient? _client;
@@ -18,7 +19,7 @@ public sealed class SharedCopilotRuntime(ILogger<SharedCopilotRuntime> logger) :
             {
                 return _client;
             }
-            var client = new CopilotClient();
+            var client = clientFactory?.Invoke() ?? new CopilotClient();
             try
             {
                 await client.StartAsync();

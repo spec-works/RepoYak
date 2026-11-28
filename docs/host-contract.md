@@ -65,14 +65,21 @@ default temporary directory; this does not change the management commands or tru
 Catalog entries point to agent cards using `application/a2a-agent-card+json`. Agent identifiers use
 `urn:air:{hostId}.localhost:{agentId}`, with no kind suffix. The publisher segment uses the persisted
 host ID, independent of the serving address or port. It is a local discovery identity, not verified
-publisher ownership. Cards take descriptive identity from workspace
-`.agent/agent-profile.json`, then README fallback. Descriptive identity, registration ID, selected
-persona, and session ID are distinct.
+publisher ownership. Card and catalog display names use explicitly supplied registration IDs.
+When `--id` is omitted, registration IDs are generated as `persona-folder` (or `folder` without a
+persona), normalized to lowercase hyphen-separated ASCII, and display names use
+`persona(folder)`, or `folder` without a persona. The registration's `idWasExplicit` flag preserves
+that choice across restart and membership changes; older registrations lacking it default to true,
+preserving their saved IDs as names. README headings do not override display names.
+Descriptions use the root README prose or a generic fallback.
+RepoYak does not read workspace `agent-profile.json` files or require its own workspace metadata.
+The session ID remains independent of the public name and registration ID.
 An agent in several catalogs has the same identifier, card URL, receiving session, and task store
 in each. Membership is discovery configuration, not an authorization boundary.
 
-Catalog construction uses `SpecWorks.AiCatalog` 0.7.0 models, its Discoverable-level structural
-validator, and its serializer. Responses declare `specVersion: "0.9"`, not the previous `"1.0"`;
+Catalog construction uses `SpecWorks.AiCatalog` 0.8.0 models, its Discoverable-level structural
+validator, and its serializer. The library accepts both `"0.9"` and `"1.0"` version labels;
+responses declare `specVersion: "1.0"`, matching the serializer's canonical output;
 the entry wire field remains `type`, and optional null fields are omitted. Invalid generated
 documents are not served. Routes, membership persistence, and ordering
 are preserved. Structural validation does not perform signature/trust verification or add an
@@ -213,8 +220,40 @@ Keep it on local disk. It is not encrypted; inherited host-state filesystem perm
 Local MCP sign-in messages are archived as a generic marker and nonsecret server name, without
 temporary authorization links, codes, or token fields. Active callback snapshots remain in process
 memory for callers and do not survive restart. This is not reliable redaction of arbitrary pasted
-secrets. Public deletion/export controls, session indexing, and model history-recall tools remain
+secrets. Public deletion/export controls and model history-recall tools remain
 future work; SDK transcript retention is separate.
+
+### Physical-session history
+
+Schema version 2 adds owner-scoped session records, task execution segments, and a sanitized public
+task projection. It migrates version 1 transactionally without manufacturing old sessions or bindings.
+Each SDK conversation has an immutable ledger key, SDK ID, owner-relative ordinal, predecessor,
+lifecycle state, availability, observed activation/closure/activity/resume times, and coverage.
+Legacy pointers have unknown start times and availability until a verified resume. No local-day
+assignment or full SDK event import is performed.
+
+Creation first records preparation, then creates/configures the SDK conversation, then atomically
+closes the predecessor and selects the new active reference. Failed preparation leaves the previous
+selection intact; startup marks leftover preparations abandoned without deleting their possible SDK
+orphans. A failed resume marks the selected conversation unavailable without erasing task history or
+silently replacing it. Shutdown disconnects a resumable session; it does not close it as a rotation.
+
+Execution binds the allocated task ID after acquiring the turn gate and selecting the actual session,
+before submitting to the SDK. Associations can precede the first queued A2A snapshot; snapshots arriving
+before or after binding are projected into the same owner/session scope. Segments retain runtime-turn
+outcomes separately from authoritative A2A completion. Interrupted segments keep an unknown end time.
+Input/auth continuation stays in its existing turn and segment.
+
+The compatibility `active-session.txt` is mirrored after ledger activation. Its `.ledger` marker
+distinguishes a durable mirror from a newer volatile-mode pointer. The committed ledger wins over
+a stale mirror; re-enabling persistence imports a newer pointer when volatile mode removed the marker.
+Mirror failure after activation is logged and does not undo the committed selection.
+
+Projection coverage is `public-task-projection-only`: sanitized task messages and result artifacts,
+not raw SDK prompts, tool traces, reasoning, or imported transcripts. Rows retain task/message or
+artifact identity, source kind, original session provenance, and first-observed UTC. Projection writes
+share snapshot transactions and deduplicate repeated observations. Bounded host-internal reads expose
+metadata, segments and projections, but no public session endpoint or model recall tool is added.
 
 ## Trust boundary
 

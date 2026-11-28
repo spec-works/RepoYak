@@ -25,8 +25,8 @@ See [contributing](CONTRIBUTING.md) and the [MIT license](LICENSE).
 
 Design material: [persistent task and session history proposal](docs/proposals/persistent-task-and-session-history.html),
 grounded in the imported [Agents, Tasks, and Sessions design note](docs/design-notes/agents-tasks-and-sessions.md).
-The durable task archive is implemented; the session registry, recall, and daily compaction cycle
-remain proposals.
+The durable task archive and physical-session registry are implemented; date-addressable recall
+and the daily compaction cycle remain proposals.
 
 This is an **incubating host/tool**, not a published conformant Spec-Works part.
 [ADR 0001](adr/0001-spec-works-incubation.md) records the affiliation and staging exceptions.
@@ -52,7 +52,7 @@ no separate .NET runtime or Copilot executable is required after installation.
 Install the RepoYak preview from NuGet.org after its release workflow completes:
 
 ```powershell
-dotnet tool install --global SpecWorks.RepoYak.Cli --version 0.2.0-preview.4
+dotnet tool install --global SpecWorks.RepoYak.Cli --version 0.2.0-preview.6
 repoyak start
 ```
 
@@ -60,8 +60,8 @@ To build and install from an authorized local checkout:
 
 ```powershell
 dotnet pack .\src\RepoYak.Api\RepoYak.Api.csproj -c Release `
-  -p:Version=0.2.0-preview.4 --output .\artifacts\packages
-dotnet tool install --global SpecWorks.RepoYak.Cli --version 0.2.0-preview.4 `
+  -p:Version=0.2.0-preview.6 --output .\artifacts\packages
+dotnet tool install --global SpecWorks.RepoYak.Cli --version 0.2.0-preview.6 `
   --add-source .\artifacts\packages
 repoyak --version
 repoyak start
@@ -181,7 +181,8 @@ Equivalent development commands:
 ```
 
 IDs are 1-64 lowercase ASCII letters/digits separated by single hyphens. Automatic IDs use the
-folder name, not a README heading that may change. Duplicate IDs and duplicate workspace paths are
+folder name, prefixed with the persona when configured: `--persona margo` in `portfolio` produces
+`margo-portfolio`. README headings do not affect IDs. Duplicate IDs and duplicate workspace paths are
 rejected; supply `--id` to distinguish repositories with the same folder name. An ID is not a
 Copilot session ID.
 
@@ -207,19 +208,16 @@ HTTP administration API** or management token. An optional `REPOAGENT_ALLOWED_RO
 the same-user CLI may register any supported local workspace. Paths through junctions or symbolic
 links are rejected.
 
-The A2A agent card does not expose its workspace provider. To set its public name and description,
-add `.agent/agent-profile.json` to the workspace:
-
-```json
-{
-  "name": "Portfolio",
-  "description": "A private knowledge base for project decisions and connections."
-}
-```
-
-If that file is absent, the name comes from the root `README.md` level-one heading and the
-description from its first prose paragraph. If neither source provides a value, generic defaults
-are used. The runtime supplies the A2A endpoint and protocol fields.
+The A2A agent card does not expose its workspace provider. Its public display name is the
+explicitly supplied registration ID: use `--id` when adding an agent to choose its name.
+When omitted, RepoYak generates a `persona-folder` ID and displays `persona(folder)`, or uses just
+`folder` when no persona is configured. The naming choice is saved as `idWasExplicit` and survives
+restart and catalog membership changes. Existing registrations without that field use their saved
+IDs as names. README headings do not override the name.
+The description comes from the root `README.md` first prose
+paragraph, or a generic description if unavailable. RepoYak does not read `agent-profile.json`
+or create its own configuration/state files in the workspace; host configuration and state stay
+outside it by default. The runtime supplies the A2A endpoint and protocol fields.
 
 By default, the server listens on `http://127.0.0.1:5080`. Override the port with
 `REPOSITORY_AGENT_PORT` and the model with `REPOSITORY_AGENT_MODEL`. If no model is configured,
@@ -267,9 +265,27 @@ and further admission until repair/restart. SQLite uses transactional writes, FU
 durability, and a five-second busy timeout. Keep live history on local disk.
 OAuth links/details are filtered from snapshots and transitions; live pending sign-in links remain
 in memory. User-pasted secrets cannot be reliably redacted. History has no automatic expiry,
-encryption, or new per-caller security boundary. Public export/deletion controls, session indexing,
+encryption, or new per-caller security boundary. Public export/deletion controls,
 date-recall tools, and synthesis are not implemented yet; back up only while stopped or through a
 consistent SQLite backup, not by copying a live database file.
+
+In persistent mode, schema version 2 also records physical SDK sessions, their prepared/active/closed/
+abandoned lifecycle, resume availability, and the actual execution segments of each task. A task binds
+after its agent's turn gate selects the session and before SDK submission; caller context IDs never
+select sessions. Rotation atomically switches the ledger's active reference and retains prior records.
+Crash recovery abandons uncommitted preparation and marks open segments outcome-unknown, without
+inventing an execution end time. Stopping the host disconnects a session rather than closing its history.
+
+Existing `active-session.txt` pointers are imported idempotently with unknown start dates and SDK
+availability until resume succeeds. The ledger becomes the active-reference authority; the pointer
+and its `.ledger` marker are compatibility mirrors. Volatile-mode session changes remove the marker,
+so re-enabling persistence imports the latest pointer instead of resuming a stale archived selection.
+An unavailable SDK conversation does not erase task results or silently create a replacement.
+
+The session history projection contains sanitized public task messages and result artifacts with
+source-kind labels and first-observed UTC timestamps. Its coverage is `public-task-projection-only`:
+it is not a full SDK transcript, archive of tool/reasoning events, or backfill of pre-upgrade messages.
+Host-internal reads are owner-scoped and bounded; model history tools and local-day policy come later.
 
 Use `--config` on every command to select a JSON configuration file. `start` creates it if
 missing; `add` and `remove` persist agent registrations and memberships there. `--port` overrides
@@ -349,6 +365,11 @@ a2a send -a http://127.0.0.1:5080/agents/portfolio --transport rest --stream -o 
 
 Health check: `http://127.0.0.1:5080/healthz`
 
+This checks host liveness only; it does not start the SDK, resume a session, or verify inference.
+HTTP 200 can coexist with failed agent tasks. Inspect task states and the host log for execution
+failures. A missing task is not still Working: stop polling an unknown ID and verify its agent URL
+and whether volatile records were lost on restart.
+
 Work responses contain `task.id` and result artifacts, rather than a plain message. Use task
 operations against the **same agent URL** that created the task. The original root discovery and
 `/a2a` URLs remain aliases for the initial workspace when it is registered; its card advertises
@@ -377,9 +398,10 @@ proof of a public publisher's ownership. It replaces `urn:agentdock:{hostId}:age
 refresh cached catalogs and stored entry references. Registration IDs, card URLs, sessions, and
 the catalog host identifier are unchanged.
 
-RepoYak uses the `SpecWorks.AiCatalog` 0.7.0 library for typed catalog models, structural validation,
-and JSON serialization. Documents declare `specVersion: "0.9"` (replacing the earlier `"1.0"`
-label); routes and memberships are unchanged. Optional null fields are omitted.
+RepoYak uses the `SpecWorks.AiCatalog` 0.8.0 library for typed catalog models, structural validation,
+and JSON serialization. Documents declare `specVersion: "1.0"`; the library accepts both `"0.9"`
+and `"1.0"` labels on input and emits `"1.0"`. Routes and memberships are unchanged.
+Optional null fields are omitted.
 This validates structure, not signatures or trust, and does not add catalog hosting from the library.
 
 ```powershell
@@ -451,6 +473,8 @@ automatically. Publishing also copies it alongside the executable as
   settings take precedence over discovered values. File hooks remain explicitly disabled.
   CLI extensions are explicitly disabled because the bundled standalone runtime has no extension
   launch provider, even when experimental mode is enabled in the user's Copilot settings.
+  Preview.4 predates this guard: an `extensionSdkPath is required` failure on resume requires a
+  build containing the guard and a host upgrade/restart, not clearing the saved conversation.
   Repository MCP configuration (`.mcp.json` or `.github/mcp.json`) requires the repository folder
   to be trusted in the host user's Copilot profile; the host does not bypass folder trust.
   Discovered MCP servers can launch local commands or connect to external services under the host
@@ -479,8 +503,8 @@ automatically. Publishing also copies it alongside the executable as
   correlation handles, not Copilot session selectors. The SDK handles task errors and cancellation.
 - Send `/new-session` to explicitly rotate the agent's session. Empty messages and this control
   operation return messages, not tasks. Status enquiries should use A2A `task get`, not a work message.
-- The active Copilot session ID is stored in the host state directory under `sessions`, scoped to
-  the friendly agent ID and canonical workspace path, and resumed on the next work request after
+- The active Copilot session ID is stored in the SQLite ledger in persistent mode, with a compatibility
+  pointer under `sessions`, scoped to the agent/workspace binding, and resumed on the next work request after
   restart. Reusing an ID for a different workspace does not reuse its old session. Existing
   single-agent session state is imported if available. Resume failures are reported rather than
   replaced with a fresh session. Only one running agent may own a workspace at a time, even across

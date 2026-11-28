@@ -59,6 +59,63 @@ public sealed class AgentRegistryTests : IAsyncLifetime
         return registry;
     }
 
+    [Fact]
+    public async Task CardsAndCatalogUseRegistrationIdInsteadOfPersonaFolderOrReadmeHeading()
+    {
+        File.WriteAllText(Path.Combine(InitialWorkspace, "README.md"), "# Different Title\n\nWorkspace description.");
+        var registry = CreateRegistry();
+        await registry.StartAsync(CancellationToken.None);
+        var workspace = CreateWorkspace("My Workspace");
+        await registry.AddAsync(new(workspace, "assistant", Persona: "margo"), CancellationToken.None);
+
+        var card = registry.GetCard("assistant");
+        Assert.Equal("assistant", card.Name);
+        Assert.Equal("assistant", Assert.Single(card.Skills).Name);
+        var entry = Assert.Single(registry.Catalog().Entries, entry => entry.Url!.Contains("/agents/assistant/"));
+        Assert.Equal("assistant", entry.DisplayName);
+        Assert.Equal("Portfolio", registry.GetCard("portfolio").Name);
+        Assert.Equal("Workspace description.", registry.GetCard("portfolio").Description);
+        Assert.False(Directory.Exists(Path.Combine(workspace, ".agent")));
+    }
+
+    [Theory]
+    [InlineData("chosen-name", "margo", "chosen-name")]
+    [InlineData("chosen-name", null, "chosen-name")]
+    [InlineData(null, "margo", "margo(My Workspace)")]
+    [InlineData(null, null, "My Workspace")]
+    public async Task NamingChoiceSurvivesMembershipChangesAndRestart(string? suppliedId, string? persona, string expected)
+    {
+        var registry = CreateRegistry();
+        await registry.StartAsync(CancellationToken.None);
+        var workspace = CreateWorkspace("My Workspace");
+        var view = await registry.AddAsync(new(workspace, suppliedId, Persona: persona), CancellationToken.None);
+        Assert.Equal(suppliedId ?? (persona is null ? "my-workspace" : $"{persona}-my-workspace"), view.Id);
+        Assert.Equal(expected, registry.GetCard(view.Id).Name);
+        await registry.AddAsync(new(workspace, view.Id, Catalog: "support"), CancellationToken.None);
+        Assert.Equal(expected, Assert.Single(registry.Catalog("support").Entries).DisplayName);
+        await registry.StopAsync(CancellationToken.None);
+
+        var restarted = CreateRegistry();
+        await restarted.StartAsync(CancellationToken.None);
+        Assert.Equal(expected, restarted.GetCard(view.Id).Name);
+        Assert.Equal(expected, Assert.Single(restarted.Catalog("support").Entries).DisplayName);
+    }
+
+    [Fact]
+    public async Task ExistingRegistrationsWithoutIdProvenanceUseTheirSavedIdsAsNames()
+    {
+        Directory.CreateDirectory(StateDirectory);
+        await File.WriteAllTextAsync(Path.Combine(StateDirectory, "agents.json"), JsonSerializer.Serialize(new
+        {
+            hostId = Guid.NewGuid().ToString("N"),
+            agents = new[] { new { id = "chosen-name", workspacePath = InitialWorkspace, persona = "margo" } }
+        }));
+        var registry = CreateRegistry();
+        await registry.StartAsync(CancellationToken.None);
+        Assert.Equal("chosen-name", registry.GetCard("chosen-name").Name);
+        Assert.Equal("chosen-name", Assert.Single(registry.Catalog().Entries).DisplayName);
+    }
+
     [Theory]
     [InlineData("Portfolio", "portfolio")]
     [InlineData("AI Catalog", "ai-catalog")]
@@ -66,6 +123,22 @@ public sealed class AgentRegistryTests : IAsyncLifetime
     public void FolderNamesProduceFriendlyIds(string folder, string expected)
     {
         Assert.Equal(expected, AgentIds.FromWorkspace(Path.Combine(_root, folder)));
+    }
+
+    [Theory]
+    [InlineData("portfolio", "margo", "margo-portfolio")]
+    [InlineData("My Workspace", "Margo Review", "margo-review-my-workspace")]
+    [InlineData("AI_Catalog", "review.agent", "review-agent-ai-catalog")]
+    public void PersonaAndFolderNamesProduceFriendlyIds(string folder, string persona, string expected)
+    {
+        Assert.Equal(expected, AgentIds.FromWorkspace(Path.Combine(_root, folder), persona));
+    }
+
+    [Fact]
+    public void GeneratedPersonaIdsStillEnforceLengthLimits()
+    {
+        Assert.Throws<AgentRegistryException>(() =>
+            AgentIds.FromWorkspace(Path.Combine(_root, "portfolio"), new string('a', 64)));
     }
 
     [Theory]
@@ -402,7 +475,7 @@ public sealed class AgentRegistryTests : IAsyncLifetime
         var originalCatalog = AiCatalogSerializer.Serialize(first.Catalog());
         var parsed = AiCatalogParser.Parse(originalCatalog);
         Assert.Empty(parsed.Entries);
-        Assert.Equal("0.9", parsed.SpecVersion);
+        Assert.Equal("1.0", parsed.SpecVersion);
         Assert.True(AiCatalogValidator.Validate(parsed, ConformanceLevel.Discoverable).IsValid);
         await first.DisposeAsync();
         var second = NewRegistry();
@@ -413,6 +486,24 @@ public sealed class AgentRegistryTests : IAsyncLifetime
         var third = NewRegistry();
         await third.StartAsync(CancellationToken.None);
         Assert.Equal("portfolio", Assert.Single(third.List()).Id);
+    }
+
+    [Theory]
+    [InlineData("0.9")]
+    [InlineData("1.0")]
+    public async Task CatalogLibraryAcceptsBothVersionLabelsForGeneratedAgentCatalogs(string version)
+    {
+        var registry = CreateRegistry();
+        await registry.StartAsync(CancellationToken.None);
+        var catalog = registry.Catalog();
+        var document = System.Text.Json.Nodes.JsonNode.Parse(AiCatalogSerializer.Serialize(catalog))!;
+        document["specVersion"] = version;
+
+        var parsed = AiCatalogParser.Parse(document.ToJsonString());
+
+        Assert.True(AiCatalogValidator.Validate(parsed, ConformanceLevel.Discoverable).IsValid);
+        Assert.Equal(Assert.Single(catalog.Entries).Identifier, Assert.Single(parsed.Entries).Identifier);
+        Assert.Equal(Assert.Single(catalog.Entries).Url, Assert.Single(parsed.Entries).Url);
     }
 
     [Theory]
@@ -610,7 +701,7 @@ public sealed class AgentRegistryTests : IAsyncLifetime
                 var named = await http.GetAsync("/catalogs/" + name);
                 Assert.Equal("application/ai-catalog+json", named.Content.Headers.ContentType?.MediaType);
                 using var namedJson = JsonDocument.Parse(await named.Content.ReadAsStringAsync());
-                Assert.Equal("0.9", namedJson.RootElement.GetProperty("specVersion").GetString());
+                Assert.Equal("1.0", namedJson.RootElement.GetProperty("specVersion").GetString());
                 var parsedCatalog = AiCatalogParser.Parse(namedJson.RootElement.GetRawText());
                 Assert.True(AiCatalogValidator.Validate(parsedCatalog, ConformanceLevel.Discoverable).IsValid);
                 var entry = Assert.Single(namedJson.RootElement.GetProperty("entries").EnumerateArray());
@@ -671,7 +762,7 @@ public sealed class AgentRegistryTests : IAsyncLifetime
         await registry.DisposeAsync();
         var restarted = CreateRegistry();
         await restarted.StartAsync(CancellationToken.None);
-        Assert.Equal("margo", restarted.List().Single(a => a.Id == "assistant").Persona);
+        Assert.Equal("margo", restarted.List().Single(a => a.Id == "margo-assistant").Persona);
         Assert.Null(restarted.List().Single(a => a.Id == "portfolio").Persona);
     }
 

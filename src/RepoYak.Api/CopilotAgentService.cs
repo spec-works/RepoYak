@@ -58,6 +58,8 @@ public sealed class CopilotAgentService : IHostedAgentRuntime
     private readonly string _legacyStatePath;
     private CopilotSession? _session;
     private string? _sessionId;
+    private string? _sessionKey;
+    private SqliteTaskStore? _history;
     private FileStream? _workspaceLock;
     private FileStream? _legacyLock;
     private string? _model;
@@ -111,6 +113,19 @@ public sealed class CopilotAgentService : IHostedAgentRuntime
                 }
                 await SaveSessionIdAsync(legacyId, cancellationToken);
             }
+            if (_history is not null)
+            {
+                var active = await _history.GetActiveSessionAsync(cancellationToken);
+                if (File.Exists(_statePath) && (active is null || !File.Exists(_statePath + ".ledger")))
+                {
+                    var pointer = (await File.ReadAllTextAsync(_statePath, cancellationToken)).Trim();
+                    if (string.IsNullOrEmpty(pointer)) throw new InvalidOperationException("Active session state is empty.");
+                    await _history.ImportLegacySessionAsync(pointer, replaceActive: active is not null,
+                        cancellationToken: cancellationToken);
+                    active = await _history.GetActiveSessionAsync(cancellationToken);
+                }
+                if (active is not null) await SaveSessionIdAsync(active.SdkSessionId, cancellationToken);
+            }
         }
         catch
         {
@@ -121,6 +136,13 @@ public sealed class CopilotAgentService : IHostedAgentRuntime
             throw;
         }
         _logger.LogInformation("Registered repository folder {RepositoryRoot}; Copilot session will load on demand", _repository.RootPath);
+    }
+
+    public void AttachHistory(SqliteTaskStore history)
+    {
+        if (_workspaceLock is not null || _history is not null)
+            throw new InvalidOperationException("History must be attached once before the agent starts.");
+        _history = history;
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
@@ -157,22 +179,9 @@ public sealed class CopilotAgentService : IHostedAgentRuntime
         {
             ObjectDisposedException.ThrowIf(_stopped, this);
             var client = await _runtime.GetClientAsync(cancellationToken);
-            var id = $"repoyak-{Guid.NewGuid():N}";
-            var session = await client.CreateSessionAsync(
-                Configure(new SessionConfig { SessionId = id, Name = $"RepoYak {id}" }), cancellationToken);
-            try
-            {
-                await SelectPersonaAsync(session, cancellationToken);
-                await SaveSessionIdAsync(id, cancellationToken);
-            }
-            catch
-            {
-                await session.DisposeAsync();
-                throw;
-            }
+            var selected = await CreateSessionAsync(client, "explicit-new-session", cancellationToken);
             var previous = _session;
-            _session = session;
-            _sessionId = id;
+            (_session, _sessionId, _sessionKey) = selected;
             if (previous is not null)
             {
                 await previous.DisposeAsync();
@@ -190,6 +199,8 @@ public sealed class CopilotAgentService : IHostedAgentRuntime
         Func<AgentAuthenticationRequest, CancellationToken, Task>? requestAuthentication = null)
     {
         await _gate.WaitAsync(cancellationToken);
+        string? segment = null;
+        var outcome = "runtime-turn-failed-outcome-unknown";
         try
         {
             ObjectDisposedException.ThrowIf(_stopped, this);
@@ -199,35 +210,41 @@ public sealed class CopilotAgentService : IHostedAgentRuntime
             if (_session is null)
             {
                 var client = await _runtime.GetClientAsync(cancellationToken);
-                if (File.Exists(_statePath))
+                var active = _history is null ? null : await _history.GetActiveSessionAsync(cancellationToken);
+                if (active is not null || (_history is null && File.Exists(_statePath)))
                 {
-                    _sessionId = (await File.ReadAllTextAsync(_statePath, cancellationToken)).Trim();
+                    _sessionId = active?.SdkSessionId ?? (await File.ReadAllTextAsync(_statePath, cancellationToken)).Trim();
                     if (string.IsNullOrEmpty(_sessionId))
                     {
                         throw new InvalidOperationException("Active session state is empty. Use /new-session to explicitly start again.");
                     }
-                    _session = await client.ResumeSessionAsync(_sessionId,
-                        Configure(new ResumeSessionConfig()), cancellationToken);
-                }
-                else
-                {
-                    _sessionId = $"repoyak-{Guid.NewGuid():N}";
-                    var session = await client.CreateSessionAsync(
-                        Configure(new SessionConfig { SessionId = _sessionId, Name = $"RepoYak {_sessionId}" }), cancellationToken);
+                    CopilotSession? resumed = null;
                     try
                     {
-                        await SelectPersonaAsync(session, cancellationToken);
-                        await SaveSessionIdAsync(_sessionId, cancellationToken);
-                        _session = session;
+                        resumed = await client.ResumeSessionAsync(_sessionId,
+                            Configure(new ResumeSessionConfig()), cancellationToken);
+                        await SelectPersonaAsync(resumed, cancellationToken);
+                        if (_history is not null)
+                            await _history.RecordSessionResumeAsync(active!.Key, true, cancellationToken);
+                        _session = resumed;
+                        _sessionKey = active?.Key;
                     }
                     catch
                     {
-                        await session.DisposeAsync();
+                        if (resumed is not null) await resumed.DisposeAsync();
+                        if (_history is not null && !cancellationToken.IsCancellationRequested)
+                            await _history.RecordSessionResumeAsync(active!.Key, false, CancellationToken.None);
                         throw;
                     }
                 }
+                else
+                {
+                    (_session, _sessionId, _sessionKey) = await CreateSessionAsync(client, "first-task", cancellationToken);
+                }
             }
             await SelectPersonaAsync(_session, cancellationToken);
+            if (_history is not null)
+                segment = await _history.BindTaskSessionAsync(taskId, _sessionKey!, cancellationToken);
             await using var authentication = new LocalMcpAuthentication(_session,
                 requestAuthentication ?? ((_, _) => throw new InvalidOperationException("No active A2A request can present sign-in.")),
                 turnCancellation.Token);
@@ -311,15 +328,63 @@ public sealed class CopilotAgentService : IHostedAgentRuntime
                 await progress;
             }
 
-            return response?.Data?.Content
+            var answer = response?.Data?.Content
                 ?? throw new InvalidOperationException("Copilot returned an empty response.");
+            outcome = "runtime-turn-returned";
+            return answer;
         }
         finally
         {
-            _requestInput = null;
-            _authentication = null;
-            _gate.Release();
+            try
+            {
+                if (segment is not null)
+                    await _history!.EndTaskSessionAsync(segment, outcome, CancellationToken.None);
+            }
+            finally
+            {
+                _requestInput = null;
+                _authentication = null;
+                _gate.Release();
+            }
         }
+    }
+
+    private async Task<(CopilotSession Session, string Id, string? Key)> CreateSessionAsync(
+        CopilotClient client, string reason, CancellationToken cancellationToken)
+    {
+        var id = $"repoyak-{Guid.NewGuid():N}";
+        var prepared = _history is null ? null : await _history.PrepareSessionAsync(id, reason, cancellationToken);
+        CopilotSession? session = null;
+        try
+        {
+            session = await client.CreateSessionAsync(
+                Configure(new SessionConfig { SessionId = id, Name = $"RepoYak {id}" }), cancellationToken);
+            await SelectPersonaAsync(session, cancellationToken);
+            if (_history is not null)
+                await _history.ActivateSessionAsync(prepared!.Key, cancellationToken);
+        }
+        catch
+        {
+            if (session is not null) await session.DisposeAsync();
+            if (prepared is not null)
+            {
+                try { await _history!.AbandonSessionAsync(prepared.Key, CancellationToken.None); }
+                catch (Exception exception) { _logger.LogWarning(exception, "Unable to mark prepared session {SessionId} abandoned", id); }
+            }
+            throw;
+        }
+        if (_history is null)
+        {
+            try { await SaveSessionIdAsync(id, cancellationToken); }
+            catch { await session.DisposeAsync(); throw; }
+        }
+        else
+        {
+            // The committed ledger is authoritative if its compatibility pointer cannot be mirrored.
+            try { await SaveSessionIdAsync(id, CancellationToken.None); }
+            catch (Exception exception) { _logger.LogWarning(exception, "Unable to mirror active session {SessionId}", id); }
+        }
+        return (session, id, prepared?.Key);
     }
 
     private T Configure<T>(T config) where T : SessionConfigBase
@@ -407,8 +472,14 @@ public sealed class CopilotAgentService : IHostedAgentRuntime
     private async Task SaveSessionIdAsync(string id, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_statePath)!);
+        if (_history is null && File.Exists(_statePath + ".ledger")) File.Delete(_statePath + ".ledger");
         await File.WriteAllTextAsync(_statePath + ".tmp", id, cancellationToken);
         File.Move(_statePath + ".tmp", _statePath, overwrite: true);
+        if (_history is not null)
+        {
+            await File.WriteAllTextAsync(_statePath + ".ledger.tmp", id, cancellationToken);
+            File.Move(_statePath + ".ledger.tmp", _statePath + ".ledger", overwrite: true);
+        }
     }
 
     public async ValueTask DisposeAsync()

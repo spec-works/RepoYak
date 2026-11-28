@@ -17,7 +17,7 @@ public sealed class TaskHistoryHealth
     public void Fail() => _failure.Cancel();
 }
 
-public sealed class SqliteTaskStore(string databasePath, string owner, TaskHistoryHealth? health = null) : ITaskStore
+public sealed partial class SqliteTaskStore(string databasePath, string owner, TaskHistoryHealth? health = null) : ITaskStore
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ConcurrentDictionary<string, AgentTask> _live = new();
@@ -80,7 +80,7 @@ public sealed class SqliteTaskStore(string databasePath, string owner, TaskHisto
         using var versionCommand = connection.CreateCommand();
         versionCommand.CommandText = "PRAGMA user_version;";
         var version = Convert.ToInt32(await versionCommand.ExecuteScalarAsync(cancellationToken));
-        if (version > 1)
+        if (version > 2)
         {
             throw new InvalidOperationException("Task history schema is newer than this host supports.");
         }
@@ -104,9 +104,9 @@ public sealed class SqliteTaskStore(string databasePath, string owner, TaskHisto
                 PRIMARY KEY(owner,task_id,revision),
                 FOREIGN KEY(owner,task_id) REFERENCES tasks(owner,id) ON DELETE CASCADE
             );
-            PRAGMA user_version=1;
             """;
         await schema.ExecuteNonQueryAsync(cancellationToken);
+        await InitializeSessionsAsync(connection, transaction, cancellationToken);
         using var read = connection.CreateCommand();
         read.Transaction = transaction;
         read.CommandText = "SELECT owner,id,snapshot,revision FROM tasks WHERE completed_utc IS NULL;";
@@ -134,6 +134,7 @@ public sealed class SqliteTaskStore(string databasePath, string owner, TaskHisto
             };
             await WriteAsync(connection, transaction, item.Owner, task, Serialize(task),
                 item.Revision + 1, true, "host-interrupted-outcome-unknown", cancellationToken);
+            await ProjectSessionMessagesAsync(connection, transaction, item.Owner, task, cancellationToken);
         }
         transaction.Commit();
     }
@@ -211,6 +212,7 @@ public sealed class SqliteTaskStore(string databasePath, string owner, TaskHisto
             {
                 await WriteAsync(connection, transaction, owner, Deserialize(sanitized), sanitized, revision + 1,
                     before is null || before.Status.State != task.Status.State, null, cancellationToken);
+                await ProjectSessionMessagesAsync(connection, transaction, owner, Deserialize(sanitized), cancellationToken);
             }
             transaction.Commit();
             // Pending sign-in links remain caller-visible only in process memory, never in the ledger.
@@ -266,11 +268,18 @@ public sealed class SqliteTaskStore(string databasePath, string owner, TaskHisto
     {
         await RunAsync(async connection =>
         {
+            using var transaction = connection.BeginTransaction();
             using var command = connection.CreateCommand();
-            command.CommandText = "DELETE FROM tasks WHERE owner=$owner AND id=$id;";
+            command.Transaction = transaction;
+            command.CommandText = """
+                DELETE FROM session_messages WHERE owner=$owner AND task_id=$id;
+                DELETE FROM task_sessions WHERE owner=$owner AND task_id=$id;
+                DELETE FROM tasks WHERE owner=$owner AND id=$id;
+                """;
             command.Parameters.AddWithValue("$owner", owner);
             command.Parameters.AddWithValue("$id", taskId);
             await command.ExecuteNonQueryAsync(cancellationToken);
+            transaction.Commit();
             _live.TryRemove(taskId, out _);
             return true;
         }, cancellationToken);

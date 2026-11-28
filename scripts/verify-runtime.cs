@@ -102,6 +102,41 @@ await using (var client = new CopilotClient(new CopilotClientOptions
     Console.WriteLine("Packaged SDK elicitation callback succeeded without inference.");
 }
 
+var extensionProfile = Path.Combine(stateDirectory, "extension-profile");
+Directory.CreateDirectory(extensionProfile);
+await File.WriteAllTextAsync(Path.Combine(extensionProfile, "settings.json"), """{"experimental":true}""");
+await File.WriteAllTextAsync(Path.Combine(extensionProfile, "config.json"), "{}");
+await using (var extensionClient = new CopilotClient(new CopilotClientOptions
+{
+    Mode = CopilotClientMode.Empty, BaseDirectory = extensionProfile, UseLoggedInUser = false,
+    Connection = RuntimeConnection.ForStdio(path: runtimePath)
+}))
+{
+    await extensionClient.StartAsync(timeout.Token);
+    SessionConfig ConfigureExtensions(bool requested) => new()
+    {
+        AvailableTools = [], OnPermissionRequest = PermissionHandler.ApproveAll,
+        WorkingDirectory = extensionProfile, EnableConfigDiscovery = false, EnableExperimentalMode = true,
+#pragma warning disable GHCP001
+        RequestExtensions = requested
+#pragma warning restore GHCP001
+    };
+    var rejectedExtensions = false;
+    try
+    {
+        await using var unsupported = await extensionClient.CreateSessionAsync(ConfigureExtensions(true), timeout.Token);
+    }
+    catch (Exception exception) when (exception.ToString().Contains(
+        "extensionSdkPath is required when standalone extensions are requested", StringComparison.Ordinal))
+    {
+        rejectedExtensions = true;
+    }
+    if (!rejectedExtensions)
+        throw new InvalidOperationException("The standalone-extension regression scenario was not reproduced.");
+    await using var supported = await extensionClient.CreateSessionAsync(ConfigureExtensions(false), timeout.Token);
+    Console.WriteLine("Standalone extension initialization failure reproduced and avoided with extensions disabled, without inference.");
+}
+
 using var listener = new TcpListener(IPAddress.Loopback, 0);
 listener.Start();
 var port = ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -175,10 +210,10 @@ try
         throw new InvalidOperationException("Installed host did not expose the AI Catalog media type.");
     }
     var catalogDocument = AiCatalogParser.Parse(await catalog.Content.ReadAsStringAsync(timeout.Token));
-    if (catalogDocument.SpecVersion != "0.9"
+    if (catalogDocument.SpecVersion != "1.0"
         || !AiCatalogValidator.Validate(catalogDocument, ConformanceLevel.Discoverable).IsValid)
     {
-        throw new InvalidOperationException("Installed host did not expose a structurally valid AI Catalog v0.9 document.");
+        throw new InvalidOperationException("Installed host did not expose a structurally valid AI Catalog v1.0 document.");
     }
     Console.WriteLine("Installed RepoYak host health and catalog checks succeeded.");
 
@@ -214,28 +249,35 @@ try
     }
     using (var sessionHttp = new HttpClient { BaseAddress = http.BaseAddress, Timeout = TimeSpan.FromSeconds(45) })
     {
-        using var sessionResponse = await sessionHttp.PostAsJsonAsync("/agents/package-check/message:send", new
+        for (var rotation = 0; rotation < 2; rotation++)
         {
-            message = new
+            using var sessionResponse = await sessionHttp.PostAsJsonAsync("/agents/package-check/message:send", new
             {
-                messageId = Guid.NewGuid().ToString("N"),
-                role = "ROLE_USER",
-                parts = new[] { new { text = "/new-session" } }
+                message = new
+                {
+                    messageId = Guid.NewGuid().ToString("N"),
+                    role = "ROLE_USER",
+                    parts = new[] { new { text = "/new-session" } }
+                }
+            }, timeout.Token);
+            var responseBody = await sessionResponse.Content.ReadAsStringAsync(timeout.Token);
+            if (!sessionResponse.IsSuccessStatusCode)
+            {
+                throw new InvalidOperationException($"Installed host session initialization failed ({sessionResponse.StatusCode}): {responseBody}");
             }
-        }, timeout.Token);
-        var responseBody = await sessionResponse.Content.ReadAsStringAsync(timeout.Token);
-        if (!sessionResponse.IsSuccessStatusCode)
-        {
-            throw new InvalidOperationException($"Installed host session initialization failed ({sessionResponse.StatusCode}): {responseBody}");
-        }
-        using var reply = JsonDocument.Parse(responseBody);
-        if (!reply.RootElement.TryGetProperty("message", out var message)
-            || message.GetProperty("parts")[0].GetProperty("text").GetString()
-                != "Started a new agent session. Previous task records are unchanged.")
-        {
-            throw new InvalidOperationException($"Installed host returned an unexpected session initialization response: {responseBody}");
+            using var reply = JsonDocument.Parse(responseBody);
+            if (!reply.RootElement.TryGetProperty("message", out var message)
+                || message.GetProperty("parts")[0].GetProperty("text").GetString()
+                    != "Started a new agent session. Previous task records are unchanged.")
+            {
+                throw new InvalidOperationException($"Installed host returned an unexpected session initialization response: {responseBody}");
+            }
         }
     }
+    var physicalSessions = await history.ListSessionsAsync(cancellationToken: timeout.Token);
+    if (physicalSessions.Count != 2 || physicalSessions[0].State != "closed"
+        || physicalSessions[1].State != "active" || physicalSessions[1].PreviousKey != physicalSessions[0].Key)
+        throw new InvalidOperationException("Installed host did not retain physical session rotation history.");
     Console.WriteLine("Installed host session initialization succeeded with experimental mode enabled, without inference.");
     await RunCommandAsync("stop");
     await host.WaitForExitAsync(timeout.Token);
@@ -250,6 +292,8 @@ try
     try
     {
         await VerifyRegistrationAsync(present: true);
+        if ((await history.GetActiveSessionAsync(timeout.Token))?.Key != physicalSessions[1].Key)
+            throw new InvalidOperationException("Installed host did not retain its ledger session selection after restart.");
         var taskClient = new A2AHttpJsonClient(new Uri(http.BaseAddress!, "/agents/package-check"), http);
         var retrievedTask = await taskClient.GetTaskAsync(new GetTaskRequest { Id = archivedTask.Id }, timeout.Token);
         if (retrievedTask.Status.State != TaskState.Completed

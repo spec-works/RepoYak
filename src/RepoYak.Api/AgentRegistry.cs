@@ -187,7 +187,7 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
         var members = RequireCatalog(name);
         var catalog = new CatalogDocument
         {
-            SpecVersion = "0.9",
+            SpecVersion = "1.0",
             Host = new HostInfo { Identifier = $"urn:agentdock:host:{_hostId}", DisplayName = "RepoYak" },
             Entries = _agents.Values.Where(a => a.Status == "ready" && members.Contains(a.Registration.Id))
                 .OrderBy(a => a.Registration.Id).Select(a => new CatalogEntry
@@ -214,7 +214,7 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
             throw new AgentRegistryException(400, "A repository path is required.");
         }
         var path = NormalizePath(request.WorkspacePath);
-        var id = request.Id is null ? AgentIds.FromWorkspace(path) : AgentIds.Validate(request.Id);
+        var id = request.Id is null ? AgentIds.FromWorkspace(path, request.Persona) : AgentIds.Validate(request.Id);
         var catalog = AgentIds.Validate(request.Catalog ?? "default");
         if (request.Persona is not null)
         {
@@ -225,7 +225,7 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
             SessionModes.Validate(request.SessionMode);
         }
         ValidateWorkspace(path);
-        // Read the profile before reserving or persisting an invalid registration.
+        // Validate workspace descriptions before reserving or persisting a registration.
         var knowledge = new RepositoryKnowledge(path);
         _ = knowledge.Identity;
         await _changes.WaitAsync(cancellationToken);
@@ -250,7 +250,8 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
             {
                 throw new AgentRegistryException(409, "This repository folder is already registered.");
             }
-            var registration = new AgentRegistration(id, path, request.Persona, request.SessionMode);
+            var registration = new AgentRegistration(id, path, request.Persona, request.SessionMode,
+                IdWasExplicit: request.Id is not null);
             var agent = await StartAgentAsync(registration, cancellationToken);
             var catalogs = WithMembership(catalog, id);
             try
@@ -357,8 +358,21 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
                     registration.Id);
             }
             var knowledge = new RepositoryKnowledge(registration.WorkspacePath);
-            var card = AgentCards.Create(_baseUrl, registration.Id, knowledge.Identity);
+            var identity = knowledge.Identity;
+            if (registration.IdWasExplicit)
+            {
+                identity = identity with { Name = registration.Id };
+            }
+            else if (registration.Persona is { } persona)
+            {
+                identity = identity with { Name = $"{persona}({identity.Name})" };
+            }
+            var card = AgentCards.Create(_baseUrl, registration.Id, identity);
             runtime = _factory(registration, knowledge);
+            if (runtime is CopilotAgentService copilot && store is SqliteTaskStore history)
+            {
+                copilot.AttachHistory(history);
+            }
             await runtime.StartAsync(cancellationToken);
             agent.Runtime = runtime;
             agent.Card = card;
