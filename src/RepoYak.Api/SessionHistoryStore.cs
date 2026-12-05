@@ -79,6 +79,35 @@ public sealed partial class SqliteTaskStore
     public Task<SessionHistoryRecord?> GetActiveSessionAsync(CancellationToken cancellationToken = default) =>
         RunAsync(connection => ReadActiveAsync(connection, null, owner, cancellationToken), cancellationToken);
 
+    private static async Task<string?> ReadPredecessorAsync(SqliteConnection connection,
+        SqliteTransaction transaction, string owner, CancellationToken token)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT session_key FROM sessions WHERE owner=$owner AND state IN ('active','closed')
+            ORDER BY ordinal DESC LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$owner", owner);
+        return await command.ExecuteScalarAsync(token) as string;
+    }
+
+    public Task RetireSessionAsync(string key, CancellationToken token = default) =>
+        RunAsync(async connection =>
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                UPDATE sessions SET state='closed',closed_utc=$now
+                WHERE owner=$owner AND session_key=$key AND state='active';
+                """;
+            command.Parameters.AddWithValue("$owner", owner);
+            command.Parameters.AddWithValue("$key", key);
+            command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+            if (await command.ExecuteNonQueryAsync(token) != 1)
+                throw new InvalidOperationException("Cannot retire an inactive session.");
+            return true;
+        }, token);
+
     public Task<List<SessionHistoryRecord>> ListSessionsAsync(int limit = 100, int offset = 0,
         CancellationToken cancellationToken = default)
     {
@@ -105,8 +134,8 @@ public sealed partial class SqliteTaskStore
         return RunAsync(async connection =>
         {
             using var transaction = connection.BeginTransaction();
-            var previous = await ReadActiveAsync(connection, transaction, owner, cancellationToken);
-            var prepared = await InsertSessionAsync(connection, transaction, sdkId, previous?.Key,
+            var previous = await ReadPredecessorAsync(connection, transaction, owner, cancellationToken);
+            var prepared = await InsertSessionAsync(connection, transaction, sdkId, previous,
                 "preparing", reason, null, cancellationToken);
             transaction.Commit();
             return prepared;
@@ -164,7 +193,7 @@ public sealed partial class SqliteTaskStore
         }, cancellationToken);
     }
 
-    public Task ActivateSessionAsync(string key, CancellationToken cancellationToken = default) =>
+    public Task ActivateSessionAsync(string key, CancellationToken cancellationToken = default, DailySessionDay? day = null) =>
         RunAsync(async connection =>
         {
             using var transaction = connection.BeginTransaction();
@@ -175,8 +204,8 @@ public sealed partial class SqliteTaskStore
             command.Parameters.AddWithValue("$key", key);
             var predecessor = await command.ExecuteScalarAsync(cancellationToken);
             if (predecessor is null) throw new InvalidOperationException("Session is not awaiting activation.");
-            var active = await ReadActiveAsync(connection, transaction, owner, cancellationToken);
-            if ((predecessor is DBNull ? null : (string)predecessor) != active?.Key)
+            var previous = await ReadPredecessorAsync(connection, transaction, owner, cancellationToken);
+            if ((predecessor is DBNull ? null : (string)predecessor) != previous)
                 throw new InvalidOperationException("The active session changed during preparation.");
             await CloseActiveAsync(connection, transaction, owner, cancellationToken);
             command.CommandText = """
@@ -185,6 +214,16 @@ public sealed partial class SqliteTaskStore
                 """;
             command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
             await command.ExecuteNonQueryAsync(cancellationToken);
+            if (day is not null)
+            {
+                command.CommandText = """
+                    INSERT INTO session_days(owner,session_key,day,policy,interval) VALUES($owner,$key,$day,$policy,$interval);
+                    """;
+                command.Parameters.AddWithValue("$day", day.Day);
+                command.Parameters.AddWithValue("$policy", MemoryPolicyKey(day.Interval));
+                command.Parameters.AddWithValue("$interval", JsonSerializer.Serialize(day.Interval));
+                await command.ExecuteNonQueryAsync(cancellationToken);
+            }
             transaction.Commit();
             return true;
         }, cancellationToken);

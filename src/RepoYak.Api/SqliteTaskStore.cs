@@ -80,7 +80,7 @@ public sealed partial class SqliteTaskStore(string databasePath, string owner, T
         using var versionCommand = connection.CreateCommand();
         versionCommand.CommandText = "PRAGMA user_version;";
         var version = Convert.ToInt32(await versionCommand.ExecuteScalarAsync(cancellationToken));
-        if (version > 2)
+        if (version > 3)
         {
             throw new InvalidOperationException("Task history schema is newer than this host supports.");
         }
@@ -107,6 +107,7 @@ public sealed partial class SqliteTaskStore(string databasePath, string owner, T
             """;
         await schema.ExecuteNonQueryAsync(cancellationToken);
         await InitializeSessionsAsync(connection, transaction, cancellationToken);
+        await InitializeMemoriesAsync(connection, transaction, cancellationToken);
         using var read = connection.CreateCommand();
         read.Transaction = transaction;
         read.CommandText = "SELECT owner,id,snapshot,revision FROM tasks WHERE completed_utc IS NULL;";
@@ -272,6 +273,8 @@ public sealed partial class SqliteTaskStore(string databasePath, string owner, T
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
+                DELETE FROM daily_memories WHERE owner=$owner AND EXISTS(
+                    SELECT 1 FROM json_each(daily_memories.sources) source WHERE json_extract(source.value,'$.TaskId')=$id);
                 DELETE FROM session_messages WHERE owner=$owner AND task_id=$id;
                 DELETE FROM task_sessions WHERE owner=$owner AND task_id=$id;
                 DELETE FROM tasks WHERE owner=$owner AND id=$id;

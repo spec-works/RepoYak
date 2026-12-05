@@ -81,6 +81,12 @@ public sealed class RepositoryAgentHandler(IAgentRuntime agent, ILogger<Reposito
             return;
         }
 
+        try { AgentWorkRequests.Validate(userText); }
+        catch (ArgumentException exception)
+        {
+            throw new A2AException(exception.Message, A2AErrorCode.InvalidParams);
+        }
+
         var updater = new TaskUpdater(eventQueue, context.TaskId, context.ContextId);
         if (!context.IsContinuation)
         {

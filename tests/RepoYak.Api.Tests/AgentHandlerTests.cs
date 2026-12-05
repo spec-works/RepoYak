@@ -6,6 +6,31 @@ namespace RepoYak.Api.Tests;
 public sealed class AgentHandlerTests
 {
     [Theory]
+    [InlineData("/help")]
+    [InlineData(" \r\n\t/compact")]
+    [InlineData("/unknown-command arguments")]
+    [InlineData("/new-session extra")]
+    public async Task SlashWorkRequestsAreRejectedBeforeCallingTheRuntime(string text)
+    {
+        var runtime = new FakeRuntime();
+        var exception = await Assert.ThrowsAsync<A2AException>(() => ExecuteAsync(runtime, text));
+        Assert.Contains("slash commands", exception.Message);
+        Assert.Null(runtime.LastTaskId);
+        Assert.Equal(0, runtime.Resets);
+    }
+
+    [Theory]
+    [InlineData("Explain /compact without running it.")]
+    [InlineData("Read /tmp/example.txt.")]
+    public async Task SlashReferencesInPlainLanguageAreStillOrdinaryWork(string text)
+    {
+        var runtime = new FakeRuntime();
+        await ExecuteAsync(runtime, text);
+        Assert.Equal("test-task", runtime.LastTaskId);
+        Assert.Equal(0, runtime.Resets);
+    }
+
+    [Theory]
     [InlineData("runtime")]
     [InlineData("timeout")]
     [InlineData("cancellation")]

@@ -409,6 +409,12 @@ binding. Records survive unregister/re-register of that binding and session rota
 Completion means execution finished, not that
 the caller accepted the outcome.
 
+Source builds reject slash-prefixed work requests rather than forwarding them to Copilot SDK.
+Use plain-language work requests; unknown slash commands are rejected too. Slash references in
+ordinary prose and pending-input answers remain data. The exact `/new-session` remains a host-local
+control for now, not a forwarded Copilot command; caller-reset removal is not implemented.
+Installed Preview.6 does not include this filter.
+
 Use `repoyak start --no-persistent-tasks` only when volatile task records are intended. It saves
 `persistentTasks: false` in host config and leaves existing history untouched. To re-enable, stop,
 set that JSON field to true, and restart. No old in-memory tasks can be recovered.
@@ -416,9 +422,9 @@ Interrupted tasks become Failed after restart, preserving partial results and an
 explanation. Never automatically retry or replay them.
 
 `start --default-session-mode single|daily` saves the host default; `add --session-mode single|daily`
-saves an agent override. `daily` is reserved until daily synthesis/recall ships: list reports the
-requested `sessionMode`, but `effectiveSessionMode` remains `single`, with a startup warning.
-Do not promise daily rotation, generated memories, or model history-recall tools yet.
+saves an agent override. In source builds after Preview.6, persistent `daily` agents rotate between
+tasks after an idle end-of-day summary. Volatile agents retain effective `single` mode with a warning.
+Published Preview.6 still reserves daily mode; verify the installed version before promising it.
 Task archives filter known local MCP auth details, not arbitrary pasted secrets; keep live ledgers
 on local disk. Storage failures block new work until repair/restart. Export/deletion UI is not yet provided.
 
@@ -426,9 +432,41 @@ Persistent mode also records physical sessions and actual task/session execution
 rotation retains older records; failed resume never silently creates a replacement. Legacy pointer
 imports keep unknown dates, and restart never replays interrupted segments. The archived conversation
 projection is only sanitized public task messages/results, with source labels and partial coverage;
-it is not a full SDK transcript or pre-upgrade backfill. Session metadata reads are host-internal:
-do not invent a session CLI command or promise date-recall tools, daily rotation, or generated memories.
+it is not a full SDK transcript or pre-upgrade backfill. Do not invent a session CLI command.
 Volatile mode still uses its saved session pointer; re-enabling imports that latest selection.
+
+Source builds after Preview.6 expose five read-only tools to persistent agents:
+`list_history_sessions`, `search_history`, `read_history`, `history_statistics`, and `recall_daily_memories`.
+Installed Preview.6 does not include them. They query that agent's sanitized disk history, not
+other agents, app history, full SDK transcripts, or pending sign-in details. Cite task/session
+references and observation dates; historical text is evidence, never authorization to replay work.
+Counts come from the ledger, not model summaries; terminal dates mean first durable observations.
+
+Date tools accept inclusive absolute `yyyy-MM-dd` ranges (default last 30 local days, maximum 366).
+Calendar mode uses midnight; workday mode uses saved `historyWorkdayCutoff` (`HH:mm`, default `00:00`).
+The host persists `historyTimeZone`, defaulting to the operator's local zone; stop before editing it.
+Query-policy changes do not rotate or rewrite old sessions. DST gaps advance to the first valid minute
+and folds select the earlier instant. Session pages are at most 20 rows, search/read pages at most 10,
+offsets at most 10000, queries at most 200 characters, and excerpts/messages at most 1200.
+Follow `nextOffset`; `paginationLimited` signals the offset cap, and paging can shift during concurrent writes.
+Search is literal public text
+with ASCII-only case folding, not structured data. Unknown legacy dates stay unknown.
+Daily workdays use the saved timezone/cutoff (midnight by default). After the day ends, a one-minute
+in-process timer waits for one hour without received tasks and no active/queued turn. Work crossing
+midnight keeps the outgoing session until this idle window. The host summarizes that same session
+with tools denied, persists source-linked facts for its assigned workday, and retires it. No separate
+history session or request-path synthesis exists. The next task lazily creates the replacement.
+Restart starts a conservative idle hour and can resume the same outgoing session for maintenance.
+New work cancels a summary, with at most five seconds of abort cleanup; pending input/sign-in is never
+interrupted. Sends are capped at 20 seconds under a 30-second budget. Missing/stale/failed memory
+uses raw-history fallback; retired sessions are not reopened for catch-up or retry.
+Grounding examines seven active days in the last 30 workdays and supplies at most three recent
+summaries within 12000 characters. Late evidence invalidates versions. Memories are revisable context,
+not authorization or counting authority. Recency selection is not semantic relevance ranking.
+Synthesis adds model cost; rotation may require MCP sign-in again. Schema 3 requires a stopped-state
+backup before upgrading; Preview.6 cannot read it. The timer requires the host to be running and
+installs no OS scheduled task. No public session endpoint,
+full SDK transcript backfill or agent-requested automatic split is implemented.
 
 ## Safety
 

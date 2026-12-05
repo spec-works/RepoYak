@@ -29,6 +29,7 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
     private readonly string? _sessionModeOverride;
     private bool _persistentTasks = true;
     private string _defaultSessionMode = "single";
+    private HistoryQueryPolicy _historyPolicy = new(TimeZoneInfo.Local.Id);
     private readonly TaskHistoryHealth _historyHealth = new();
     private string HistoryPath => Path.Combine(_stateDirectory, "history.db");
 
@@ -74,6 +75,8 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
             _hostId = state.HostId;
             _persistentTasks = _persistentTasksOverride ?? state.PersistentTasks;
             _defaultSessionMode = SessionModes.Validate(_sessionModeOverride ?? state.DefaultSessionMode);
+            _historyPolicy = new HistoryQueryPolicy(state.HistoryTimeZone ?? TimeZoneInfo.Local.Id,
+                state.HistoryWorkdayCutoff);
             if (_persistentTasks)
             {
                 await SqliteTaskStore.InitializeAsync(HistoryPath, cancellationToken);
@@ -127,7 +130,8 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
             }
             else if (state.Catalogs is null || !state.Catalogs.ContainsKey("default")
                 || (_port is not null && state.Port != _port)
-                || state.PersistentTasks != _persistentTasks || state.DefaultSessionMode != _defaultSessionMode)
+                || state.PersistentTasks != _persistentTasks || state.DefaultSessionMode != _defaultSessionMode
+                || state.HistoryTimeZone is null)
             {
                 await SaveAsync(_agents.Values.Select(a => a.Registration), cancellationToken);
             }
@@ -150,7 +154,8 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
         agent.Registration.Id, agent.Registration.WorkspacePath, agent.Status, agent.Error,
         $"{_baseUrl}/agents/{agent.Registration.Id}/.well-known/agent-card.json", agent.Registration.Persona,
         _catalogs.Where(c => c.Value.Contains(agent.Registration.Id)).Select(c => c.Key).Order().ToArray(),
-        agent.Registration.SessionMode ?? _defaultSessionMode);
+        agent.Registration.SessionMode ?? _defaultSessionMode,
+        _persistentTasks ? agent.Registration.SessionMode ?? _defaultSessionMode : "single");
 
     public AgentCard GetCard(string id) => RequireReady(id).Card
         ?? throw new InvalidOperationException("Ready agent has no card.");
@@ -352,9 +357,9 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
                 }
                 store = new SqliteTaskStore(HistoryPath, owner, _historyHealth);
             }
-            if ((registration.SessionMode ?? _defaultSessionMode) == "daily")
+            if (!_persistentTasks && (registration.SessionMode ?? _defaultSessionMode) == "daily")
             {
-                _logger.LogWarning("Agent {AgentId} requests daily sessions. Daily compaction is reserved; effective mode remains single.",
+                _logger.LogWarning("Agent {AgentId} requests daily sessions without persistent history; effective mode remains single.",
                     registration.Id);
             }
             var knowledge = new RepositoryKnowledge(registration.WorkspacePath);
@@ -371,7 +376,7 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
             runtime = _factory(registration, knowledge);
             if (runtime is CopilotAgentService copilot && store is SqliteTaskStore history)
             {
-                copilot.AttachHistory(history);
+                copilot.AttachHistory(history, _historyPolicy, registration.SessionMode ?? _defaultSessionMode);
             }
             await runtime.StartAsync(cancellationToken);
             agent.Runtime = runtime;
@@ -432,7 +437,7 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
         Dictionary<string, string[]>? catalogs = null)
     {
         var state = new HostConfiguration(_hostId, registrations.OrderBy(a => a.Id).ToArray(), catalogs ?? _catalogs, _port,
-            _persistentTasks, _defaultSessionMode);
+            _persistentTasks, _defaultSessionMode, _historyPolicy.TimeZoneId, _historyPolicy.WorkdayCutoff);
         await File.WriteAllTextAsync(StatePath + ".tmp", JsonSerializer.Serialize(state, JsonOptions), cancellationToken);
         File.Move(StatePath + ".tmp", StatePath, overwrite: true);
     }

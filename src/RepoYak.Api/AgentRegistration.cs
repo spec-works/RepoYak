@@ -13,7 +13,7 @@ public sealed record AgentRegistrationView(
 public static class SessionModes
 {
     public static string Validate(string mode) => mode is "single" or "daily" ? mode
-        : throw new AgentRegistryException(400, "Session mode must be 'single' or 'daily'. Daily is reserved; execution currently uses single sessions.");
+        : throw new AgentRegistryException(400, "Session mode must be 'single' or 'daily'. Daily requires persistent history.");
 }
 
 public sealed class AgentRegistryException(int statusCode, string message) : Exception(message)

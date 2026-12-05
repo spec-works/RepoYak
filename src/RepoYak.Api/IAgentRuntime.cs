@@ -8,3 +8,12 @@ public interface IAgentRuntime
         Func<AgentAuthenticationRequest, CancellationToken, Task>? requestAuthentication = null);
     Task StartNewSessionAsync(CancellationToken cancellationToken);
 }
+
+public static class AgentWorkRequests
+{
+    public static void Validate(string text)
+    {
+        if (text.TrimStart().StartsWith('/'))
+            throw new ArgumentException("Copilot slash commands are not accepted as work requests. Send a plain-language request instead.");
+    }
+}

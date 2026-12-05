@@ -260,12 +260,36 @@ public sealed class AgentRegistryTests : IAsyncLifetime
         using var saved = JsonDocument.Parse(await File.ReadAllTextAsync(config));
         Assert.Equal(5081, saved.RootElement.GetProperty("port").GetInt32());
         Assert.True(saved.RootElement.GetProperty("catalogs").TryGetProperty("support", out _));
+        Assert.Equal(TimeZoneInfo.Local.Id, saved.RootElement.GetProperty("historyTimeZone").GetString());
+        Assert.Equal("00:00", saved.RootElement.GetProperty("historyWorkdayCutoff").GetString());
         Assert.False(File.Exists(Path.Combine(StateDirectory, "agents.json")));
         await Assert.ThrowsAsync<IOException>(() => NewRegistry().StartAsync(CancellationToken.None));
         await first.DisposeAsync();
         var restarted = NewRegistry();
         await restarted.StartAsync(CancellationToken.None);
         Assert.Single(restarted.List("support"));
+    }
+
+    [Fact]
+    public async Task HistoryPolicyPersistsConfiguredTimezoneAndCutoffAndRejectsInvalidPolicyBeforeAdmission()
+    {
+        Directory.CreateDirectory(StateDirectory);
+        var path = Path.Combine(StateDirectory, "agents.json");
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new
+        {
+            hostId = Guid.NewGuid().ToString("N"), agents = Array.Empty<object>(),
+            historyTimeZone = "America/New_York", historyWorkdayCutoff = "04:00"
+        }));
+        var registry = CreateRegistry();
+        await registry.StartAsync(CancellationToken.None);
+        await registry.AddAsync(new(InitialWorkspace), CancellationToken.None);
+        await registry.StopAsync(CancellationToken.None);
+        using var saved = JsonDocument.Parse(await File.ReadAllTextAsync(path));
+        Assert.Equal("America/New_York", saved.RootElement.GetProperty("historyTimeZone").GetString());
+        Assert.Equal("04:00", saved.RootElement.GetProperty("historyWorkdayCutoff").GetString());
+        var text = await File.ReadAllTextAsync(path);
+        await File.WriteAllTextAsync(path, text.Replace("04:00", "25:00"));
+        await Assert.ThrowsAsync<ArgumentException>(() => CreateRegistry().StartAsync(CancellationToken.None));
     }
 
     [Fact]
@@ -409,7 +433,7 @@ public sealed class AgentRegistryTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task FreshOptOutAndSessionSettingsSurviveRestartWithDailyExplicitlyReserved()
+    public async Task OptOutPreservesRequestedDailyModeButRequiresPersistentHistoryToEnableIt()
     {
         var registry = new AgentRegistry(InitialWorkspace, StateDirectory, [], "http://127.0.0.1:5080",
             (registration, _) => new FakeRuntime(registration.Id, false), NullLoggerFactory.Instance,
@@ -433,6 +457,18 @@ public sealed class AgentRegistryTests : IAsyncLifetime
             new(InitialWorkspace, Catalog: "support", SessionMode: "single"), CancellationToken.None));
     }
 
+    [Fact]
+    public async Task PersistentDailyModeIsEffectiveAndAgentSingleOverrideStillWins()
+    {
+        var registry = new AgentRegistry(InitialWorkspace, StateDirectory, [], "http://127.0.0.1:5080",
+            (registration, _) => new FakeRuntime(registration.Id, false), NullLoggerFactory.Instance,
+            defaultSessionMode: "daily");
+        _registries.Add(registry);
+        await registry.StartAsync(CancellationToken.None);
+        Assert.Equal("daily", Assert.Single(registry.List()).EffectiveSessionMode);
+        var other = await registry.AddAsync(new(CreateWorkspace("Other"), SessionMode: "single"), CancellationToken.None);
+        Assert.Equal("single", other.EffectiveSessionMode);
+    }
     [Fact]
     public async Task OwnerRegistrationStorageFailureBlocksWorkOnExistingAgents()
     {

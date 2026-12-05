@@ -127,6 +127,10 @@ Back up the stopped host's configuration and state directory before upgrading. O
 cannot read schema version 2; rollback requires the pre-upgrade backup and will lose any history
 recorded after that backup. Saved registrations, agent IDs, and conversations are not renamed.
 
+Source builds with daily rotation/memory synthesis migrate to schema version 3. Preview.6 cannot
+read schema 3; back up stopped state before that future upgrade. These changes are not part of
+the published Preview.6 package or the command below.
+
 ```powershell
 repoyak stop
 dotnet tool update --global SpecWorks.RepoYak.Cli --version 0.2.0-preview.6

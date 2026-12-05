@@ -23,10 +23,14 @@ The [host contract](docs/host-contract.md) documents RepoYak-specific behaviour.
 [specs.json](specs.json) links the underlying specifications in the Spec-Works linkset convention.
 See [contributing](CONTRIBUTING.md) and the [MIT license](LICENSE).
 
+Repository-native issues, milestones and change evidence live in the [OKF engineering bundle](knowledge/index.md),
+using the local IssuesSkill profile. Source implementation, integration and publication are tracked separately.
+The [generated changelog](docs/changelog.md) projects its reconstructed releases and proposed changes.
+
 Design material: [persistent task and session history proposal](docs/proposals/persistent-task-and-session-history.html),
 grounded in the imported [Agents, Tasks, and Sessions design note](docs/design-notes/agents-tasks-and-sessions.md).
-The durable task archive and physical-session registry are implemented; date-addressable recall
-and the daily compaction cycle remain proposals.
+The durable task archive, physical-session registry, date-addressable recall, and opt-in daily rotation
+with memory synthesis are implemented in source. Installed Preview.6 lacks recall and daily compaction.
 
 This is an **incubating host/tool**, not a published conformant Spec-Works part.
 [ADR 0001](adr/0001-spec-works-incubation.md) records the affiliation and staging exceptions.
@@ -255,8 +259,8 @@ background mode. Old configurations default to persistence enabled and single se
 
 The host's `defaultSessionMode` and each registration's optional `sessionMode` accept `single` or
 `daily`. Agent `list` output reports the requested `sessionMode` and `effectiveSessionMode`.
-**Daily is reserved for the synthesis/recall implementation; effective behavior remains `single`,
-with a startup warning when daily is requested.** Change saved policies while stopped, or use an
+**Daily rotates between tasks and synthesizes source-linked memory when persistent history is enabled.**
+Without persistence, effective mode remains `single` with a warning. Change saved policies while stopped, or use an
 override when registering an agent; adding catalog membership cannot change its policy.
 
 After a crash, unfinished tasks become Failed with an outcome-unknown explanation, retaining
@@ -265,8 +269,8 @@ and further admission until repair/restart. SQLite uses transactional writes, FU
 durability, and a five-second busy timeout. Keep live history on local disk.
 OAuth links/details are filtered from snapshots and transitions; live pending sign-in links remain
 in memory. User-pasted secrets cannot be reliably redacted. History has no automatic expiry,
-encryption, or new per-caller security boundary. Public export/deletion controls,
-date-recall tools, and synthesis are not implemented yet; back up only while stopped or through a
+encryption, or new per-caller security boundary. Public export/deletion controls
+are not implemented yet; back up only while stopped or through a
 consistent SQLite backup, not by copying a live database file.
 
 In persistent mode, schema version 2 also records physical SDK sessions, their prepared/active/closed/
@@ -285,7 +289,80 @@ An unavailable SDK conversation does not erase task results or silently create a
 The session history projection contains sanitized public task messages and result artifacts with
 source-kind labels and first-observed UTC timestamps. Its coverage is `public-task-projection-only`:
 it is not a full SDK transcript, archive of tool/reasoning events, or backfill of pre-upgrade messages.
-Host-internal reads are owner-scoped and bounded; model history tools and local-day policy come later.
+Persistent agents receive five read-only model tools on session creation and resume:
+
+| Tool | Result |
+|---|---|
+| `list_history_sessions` | Physical sessions with dated observations; session keys for reading |
+| `search_history` | Literal public-text search, task-state/date filters, task IDs and excerpts |
+| `read_history` | Public messages by exact task ID or session key, with provenance and clipping flags |
+| `history_statistics` | Distinct created/active-in-the-period tasks, terminal outcomes, sessions and public-message counts |
+| `recall_daily_memories` | Latest source-matching daily summaries, with version, references and unavailable-day labels |
+
+These are agent tools, not new CLI commands or HTTP session endpoints. They read sanitized disk
+records within the agent's host/ID/workspace scope; they cannot select another owner, resume old
+sessions, replay work, or access private app history. The model is instructed to cite task/session
+references, distinguish missing coverage, and treat historical text as evidence rather than authority.
+
+Inclusive absolute `yyyy-MM-dd` ranges become half-open UTC intervals. Omitted dates select the
+last 30 local days; ranges are limited to 366 days. Calendar days use midnight; `dateMode: workday`
+uses the host's saved `historyWorkdayCutoff` (`HH:mm`, default `00:00`). The saved `historyTimeZone`
+defaults to the operator's local timezone on first startup and accepts supported Windows or IANA IDs.
+Stop the host before editing these fields. Changing query policy does not rewrite historical UTC
+observations or rotate sessions. DST gaps advance to the first valid civil minute; folds use the earlier instant.
+
+Session pages contain at most 20 rows; search/read pages at most 10. Follow `nextOffset` (offset
+0-10000); literal text is limited to 200 characters and each excerpt/message to 1200. Search includes
+retained public projections and snapshots, not structured data; case folding is ASCII-only. Offset
+paging can shift while history changes; `paginationLimited` distinguishes the offset cap from exhaustion.
+Undated imported sessions are not assigned artificial dates;
+unbound old tasks remain readable from their snapshots with unknown message observation times.
+Activity means observed transitions, segment boundaries, or public messages, not an inferred session
+lifetime. Terminal counts use the first durable terminal observation, not SDK completion or caller
+acceptance. Full SDK transcripts and pre-upgrade backfill are not added.
+
+### Daily rotation and memory synthesis
+
+Enable `--default-session-mode daily` for the host or `--session-mode daily` for an agent. `single`
+remains the default and performs no automatic rotation or synthesis. Daily mode uses the saved
+timezone/workday cutoff (midnight by default). After the outgoing workday ends, an in-process timer
+checks once a minute for one hour without received tasks and no active/queued turn. Tasks arriving
+across midnight keep using the outgoing conversation until that idle window. Pending turns,
+including input/sign-in, are never interrupted. The host summarizes and retires the outgoing session;
+only the next task creates its replacement. Same-day restart resumes existing work; a restart
+conservatively starts a fresh idle hour. Idle days create no replacement sessions. Unassigned
+single/legacy sessions retire after the startup workday and idle hour, without inventing a past date.
+An explicit `/new-session` in daily mode records the current workday, too.
+
+Synthesis is an internal "summarize this session" turn in the outgoing conversation, not a separate
+history session. Tool hooks deny all tools and the permission handler rejects requests during
+maintenance; no caller progress/input/sign-in is emitted. The prompt requires facts supported by
+sanitized public evidence with source references, while the model also has its existing conversational
+context. One summary covers the outgoing session's assigned workday; cross-boundary activity stays
+searchable under its actual dates. There is no request-path synthesis or historical model catch-up.
+New work cancels maintenance and resumes the outgoing session after bounded abort cleanup (up to
+five seconds), rather than waiting for summary generation. A summary send is capped at 20 seconds
+within a 30-second budget; retirement cleanup is separately capped at five seconds.
+Evidence is capped at 20 tasks, 40 sources and an 18000-character
+serialized-source budget; truncated sources and unfinished tasks mark coverage incomplete. Model
+output must contain at most eight facts of 400 characters, each citing one to three allowed sources.
+
+Schema version 3 stores immutable session-day/policy assignments and versioned `daily_memories`
+outside the workspace. Source changes invalidate old summaries. Failed inference or invalid output
+leaves raw history available and permits retirement with explicit fallback; retired sessions are
+not reopened for catch-up or retries. Canceled maintenance saves no failed version and tries again
+only after another idle hour. Storage failures still
+fail closed. Source-task deletion removes its derived memory versions. Counts never use summaries.
+
+New turns receive at most three recent summaries within a 12000-character budget, with source
+metadata rather than a copied transcript. Older context remains accessible through memory/history
+tools; selection is recency-based, not semantic relevance ranking. Memories are revisable evidence,
+not permission to execute commitments. Synthesis adds inference cost and may expose approved public
+history to the configured model; fresh sessions can require MCP sign-in again.
+The timer runs only while the host is running; no OS scheduled task is installed.
+No agent-requested split, full transcript import, or export/deletion UI is added.
+Back up stopped host state before upgrading: Preview.6 cannot read schema 3. These changes have not
+been published or installed on the running host.
 
 Use `--config` on every command to select a JSON configuration file. `start` creates it if
 missing; `add` and `remove` persist agent registrations and memberships there. `--port` overrides
@@ -503,6 +580,10 @@ automatically. Publishing also copies it alongside the executable as
   correlation handles, not Copilot session selectors. The SDK handles task errors and cancellation.
 - Send `/new-session` to explicitly rotate the agent's session. Empty messages and this control
   operation return messages, not tasks. Status enquiries should use A2A `task get`, not a work message.
+- Source builds reject other slash-prefixed work requests before reaching Copilot, including unknown
+  commands. Mentioning `/compact` in ordinary prose or answering an input form with a slash-prefixed
+  path is still allowed as data. `/new-session` is handled locally by RepoYak; whether to remove
+  caller-controlled resets remains undecided. Installed Preview.6 does not include this filter.
 - The active Copilot session ID is stored in the SQLite ledger in persistent mode, with a compatibility
   pointer under `sessions`, scoped to the agent/workspace binding, and resumed on the next work request after
   restart. Reusing an ID for a different workspace does not reuse its old session. Existing

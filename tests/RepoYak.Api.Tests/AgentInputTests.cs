@@ -13,6 +13,32 @@ namespace RepoYak.Api.Tests;
 
 public sealed class AgentInputTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SlashCommandsAreRejectedThroughBothA2ASendPathsWithoutStartingWork(bool streaming)
+    {
+        var runtime = new InputRuntime();
+        await using var server = CreateServer(runtime);
+        await Assert.ThrowsAsync<A2AException>(() => SendAsync(server, Request("/compact"), streaming));
+        Assert.Equal(0, runtime.Turns);
+        Assert.Empty((await server.ListTasksAsync(new ListTasksRequest())).Tasks);
+    }
+
+    [Theory]
+    [InlineData("/tmp/example")]
+    [InlineData("/compact")]
+    public async Task SlashPrefixedInputAnswersRemainDataRatherThanNewWorkCommands(string answer)
+    {
+        var runtime = new InputRuntime(new AgentInputRequest("user_input", "Which local path?"));
+        await using var server = CreateServer(runtime);
+        var pending = await SendAsync(server, Request("Choose a path."), false);
+        var completed = await SendAsync(server, Request(answer, pending.Id), false);
+        Assert.Equal(TaskState.Completed, completed.Status.State);
+        Assert.Equal(answer, Assert.Single(runtime.Responses).Answer);
+        Assert.Equal(1, runtime.Turns);
+    }
+
     [Fact]
     public async Task HttpRepliesResumeTheSameTask()
     {

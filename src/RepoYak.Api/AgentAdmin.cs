@@ -25,7 +25,7 @@ public sealed class AgentAdmin(AgentRegistry registry, string pipeName, ILogger<
         'add', 'remove', and 'list' manage agents in the running host.
         Commands target the current user and REPOSITORY_AGENT_PORT (default 5080).
         Tasks persist by default in <host-state>\history.db. --no-persistent-tasks saves an opt-out in host config.
-        Session mode defaults to single. Daily is a reserved setting; effective behavior remains single.
+        Session mode defaults to single. Daily uses between-task rotation and memory synthesis with persistent history.
         'serve' and a single repository-path argument remain foreground host aliases.
         """;
 

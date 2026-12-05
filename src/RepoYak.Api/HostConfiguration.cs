@@ -4,7 +4,8 @@ namespace RepoYak.Api;
 
 public sealed record HostConfiguration(string HostId, AgentRegistration[] Agents,
     Dictionary<string, string[]>? Catalogs = null, int? Port = null,
-    bool PersistentTasks = true, string DefaultSessionMode = "single");
+    bool PersistentTasks = true, string DefaultSessionMode = "single",
+    string? HistoryTimeZone = null, string HistoryWorkdayCutoff = "00:00");
 
 public sealed record HostOptions(string[] Arguments, string? ConfigPath, int Port,
     bool? PersistentTasks = null, string? DefaultSessionMode = null)

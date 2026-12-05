@@ -100,6 +100,55 @@ await using (var client = new CopilotClient(new CopilotClientOptions
         throw new InvalidOperationException("The packaged SDK did not invoke its elicitation callback.");
     }
     Console.WriteLine("Packaged SDK elicitation callback succeeded without inference.");
+
+    var historyPath = Path.Combine(stateDirectory, "recall-check.db");
+    await SqliteTaskStore.InitializeAsync(historyPath, timeout.Token);
+    await SqliteTaskStore.RegisterOwnerAsync(historyPath, "recall-check", "native-host",
+        new AgentRegistration("recall-check", stateDirectory), timeout.Token);
+    var history = new SqliteTaskStore(historyPath, "recall-check");
+    var historyTools = new SessionHistoryTools(history, new HistoryQueryPolicy("UTC")).Create();
+    await using var historySession = await client.CreateSessionAsync(new SessionConfig
+    {
+        Tools = [.. historyTools], AvailableTools = historyTools.Select(tool => tool.Name).ToList(),
+        OnPermissionRequest = PermissionHandler.ApproveAll,
+#pragma warning disable GHCP001
+        RequestExtensions = false
+#pragma warning restore GHCP001
+    }, timeout.Token);
+    var physical = await history.PrepareSessionAsync(historySession.SessionId, "native-tool-check", timeout.Token);
+    await history.ActivateSessionAsync(physical.Key, timeout.Token);
+    var archived = new AgentTask
+    {
+        Id = "native-task", ContextId = "synthetic",
+        Status = new A2A.TaskStatus { State = TaskState.Completed, Timestamp = DateTimeOffset.UtcNow },
+        History = [new Message { MessageId = "native-message", Role = Role.User,
+            Parts = [Part.FromText("native-public-evidence")] }]
+    };
+    await history.SaveTaskAsync(archived.Id, archived, timeout.Token);
+    await history.BindTaskSessionAsync(archived.Id, physical.Key, timeout.Token);
+    var today = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd");
+    var memoryInterval = new HistoryQueryPolicy("UTC").Resolve(today, today, "workday");
+    var memoryEvidence = await history.ReadDailyEvidenceAsync(memoryInterval, token: timeout.Token);
+    await history.SaveDailyMemoryAsync(today, memoryEvidence,
+        [new MemoryFact("decision", "Native daily memory", [memoryEvidence.Sources[0].Reference])],
+        true, DateTimeOffset.UtcNow, timeout.Token);
+    foreach (var (name, arguments, evidence) in new (string, object, string)[]
+    {
+        ("search_history", new { fromDate = today, toDate = today, text = "native-public-evidence" }, "native-task"),
+        ("list_history_sessions", new { fromDate = today, toDate = today }, physical.Key),
+        ("read_history", new { reference = "native-task", kind = "task" }, "native-public-evidence"),
+        ("history_statistics", new { fromDate = today, toDate = today }, "createdTasks"),
+        ("recall_daily_memories", new { fromDate = today, toDate = today }, "Native daily memory")
+    })
+    {
+#pragma warning disable GHCP001
+        var result = await historySession.Rpc.Tools.ExecuteAsync(name, JsonSerializer.SerializeToElement(arguments),
+            cancellationToken: timeout.Token);
+#pragma warning restore GHCP001
+        if (!JsonSerializer.Serialize(result).Contains(evidence, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"Packaged SDK history tool {name} did not return expected evidence.");
+    }
+    Console.WriteLine("All five owner-scoped history/memory tools executed through the packaged SDK without inference.");
 }
 
 var extensionProfile = Path.Combine(stateDirectory, "extension-profile");

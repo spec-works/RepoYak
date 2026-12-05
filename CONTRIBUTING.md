@@ -11,6 +11,30 @@ behaviour. Use the underlying A2A, AI Catalog, and Agent Skills specifications r
 introducing a competing protocol. Update the host contract and consumer skill when observable
 behaviour changes. Describe intentional deviations and limitations explicitly.
 
+## Tracking work and change evidence
+
+Use the [OKF engineering bundle](knowledge/index.md) and its [local profile](knowledge/references/work-tracking-profile.md)
+for repository-native issues, milestones, proposals, completed Changes and publication evidence.
+The bundle adapts IssuesSkill profile 0.1 over OKF 0.2; this is not full SpecWorks-profile adoption.
+Check existing concepts before creating one and use stable UUID filenames for native Issues/Changes.
+Keep unscheduled issues in `knowledge\Open Issues`. Move an issue into `milestones/<version>/`
+when selected, and set its Milestone reference. Milestones use version numbers; the next target
+after `0.2.0-preview.6` is `0.2.0-preview.7`. Increment the preview suffix for the next milestone.
+Update the relevant Issue and proposed or completed Change when acceptance evidence changes.
+
+Keep OKF lifecycle `status` separate from workflow `specworks.state`. Leave uncommitted Changes
+`proposed` under `proposals/` with empty commit lists. After acceptance and integration, record full
+implementation commit IDs and move the Change into the milestone's `changelog/`. Tests passing is
+not proof of publication. Create the milestone's `release.md` only after actual publication, with
+verified source, artifacts and included Changes. A target milestone does not authorize publication.
+
+Keep source, tests, native skills, operational ledgers and generated sites outside `knowledge`.
+Do not add private workspace content or session transcripts. Navigation indexes and the maintenance
+log are not editable trackers or changelogs. Future boards/sites must be derived, read-only views.
+Creating local records does not authorize remote tracker edits, commits, publication or installation.
+Validate YAML frontmatter, profile states, typed/body links, dependency cycles and evidence according
+to the local profile before reporting a tracking update complete.
+
 ## Local checks
 
 With the .NET 10 SDK, from the repository root:

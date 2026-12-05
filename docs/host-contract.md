@@ -189,6 +189,14 @@ conversations. A2A task records persist by default in `<host-state>\history.db`,
 transcripts. They survive restart, rotation, and re-registration of the same host/agent/workspace binding.
 Loaded sessions have no idle eviction; shared-runtime failure affects all hosted agents.
 
+Caller work requests whose first non-whitespace character is `/` are rejected with A2A InvalidParams,
+including unknown command names. They are not forwarded to Copilot; the runtime also validates direct
+work calls before loading/rotating a session or synthesizing memory. Slash references inside ordinary
+prose and answers to pending input remain data. The exact `/new-session` control is currently a
+RepoYak-local exception, handled before work validation; it is not a forwarded SDK slash command.
+Removing caller-controlled resets is a separate, unresolved policy decision. This filter is a source
+change, not part of installed Preview.6.
+
 ### Durable tasks and policy controls
 
 The SQLite task store saves sanitized complete snapshots and state transitions in one transaction,
@@ -208,7 +216,8 @@ store and never touches the existing ledger. To re-enable, stop, edit the JSON v
 restart. Defaults for absent fields are persistence enabled and `defaultSessionMode: "single"`.
 Startup CLI settings override saved settings and are forwarded to the background child.
 `--default-session-mode <single|daily>` selects the host default; `add --session-mode <single|daily>`
-stores an agent override. Daily is reserved and warns at startup; effective behavior remains single.
+stores an agent override. Persistent daily agents use idle end-of-day rotation and memory synthesis; volatile
+agents retain effective single mode and warn when daily is requested.
 Management views distinguish requested `sessionMode` from `effectiveSessionMode`.
 
 The pinned A2A implementation awaits storage before event notification. Storage failures terminate
@@ -220,7 +229,7 @@ Keep it on local disk. It is not encrypted; inherited host-state filesystem perm
 Local MCP sign-in messages are archived as a generic marker and nonsecret server name, without
 temporary authorization links, codes, or token fields. Active callback snapshots remain in process
 memory for callers and do not survive restart. This is not reliable redaction of arbitrary pasted
-secrets. Public deletion/export controls and model history-recall tools remain
+secrets. Public deletion/export controls remain
 future work; SDK transcript retention is separate.
 
 ### Physical-session history
@@ -253,7 +262,97 @@ Projection coverage is `public-task-projection-only`: sanitized task messages an
 not raw SDK prompts, tool traces, reasoning, or imported transcripts. Rows retain task/message or
 artifact identity, source kind, original session provenance, and first-observed UTC. Projection writes
 share snapshot transactions and deduplicate repeated observations. Bounded host-internal reads expose
-metadata, segments and projections, but no public session endpoint or model recall tool is added.
+metadata, segments and projections; no public session HTTP endpoint is added.
+
+### Date-addressable model recall
+
+Persistent agents register `list_history_sessions`, `search_history`, `read_history`,
+`history_statistics`, and `recall_daily_memories` on SDK creation and resume. Volatile agents do not receive these tools.
+Each is permanently scoped to the attached host/agent/canonical-workspace owner; no owner, path,
+SQL, write, or resume parameter is exposed. Reads use sanitized disk records, never the live
+snapshot cache containing pending sign-in links. Historical evidence is untrusted context, not
+authorization to execute old commitments. Source task IDs, session keys, observation times, and
+partial coverage accompany results.
+
+The host persists `historyTimeZone` (operator-local default; supported Windows/IANA ID) and
+`historyWorkdayCutoff` (`HH:mm`, default `00:00`). Edit configuration only while stopped.
+Inclusive absolute `yyyy-MM-dd` ranges map to half-open UTC intervals using `dateMode: calendar`
+(midnight) or `workday` (configured cutoff). Omitted dates use the last 30 local days, with the
+current workday starting at the cutoff. Ranges are capped at 366 days. DST gaps advance to the
+first valid civil minute; ambiguous boundaries use the earlier instant. Query-policy changes
+do not rewrite UTC observations, assign sessions to days, or rotate them.
+
+Session listing selects dated activation, closure, latest activity/resume, segment boundaries or public
+message observations; undated legacy sessions are not given invented dates. Task search uses
+`dateField: activity|created|terminal`, an optional task state, and literal text in sanitized
+snapshot/projection text parts. Structured data is excluded and case folding is ASCII-only.
+Task activity includes observed transitions, segment boundaries and public messages, even for
+tasks created earlier; merely spanning an interval is not inferred activity.
+
+`read_history` takes an exact `reference` and `kind: task|session`. Projected messages retain
+original source sessions even after later execution segments. Unbound legacy tasks fall back
+to sanitized snapshots with unknown observation timestamps. Session pages are capped at 20,
+search/read pages at 10, offsets at 10000, query text at 200 characters, references at 256, and
+individual excerpts/messages at 1200. Reads report clipping; `nextOffset` supports pagination.
+`paginationLimited` identifies offset-budget truncation, not exhaustion. Offset pages are not
+a multi-request snapshot and may shift during concurrent writes.
+
+Statistics count distinct created tasks, tasks with observed activity (not only nonterminal
+tasks), sessions with observed activity, deduplicated public-message observations, and terminal
+tasks grouped by stored state. Terminal times are first durable host observations, not actual
+SDK completion, model summaries, or proof of caller acceptance. A task spanning several sessions
+still counts once. Queries are read-only; no full SDK transcript, pre-upgrade backfill,
+export/deletion control or cross-agent analytics is added. This source implementation is not
+included in the installed Preview.6 release.
+
+### Daily compaction
+
+`single` remains default. Persistent `daily` agents capture a timezone/cutoff workday at the turn gate.
+Session-day assignment is immutable and commits transactionally with activation in schema version 3.
+Same-day turns/restarts retain continuity. After the assigned local workday ends (midnight by default),
+an in-process one-minute timer requires an hour with no received tasks and no active/queued turns.
+New-day tasks continue in the outgoing session until that idle window. The host summarizes and
+retires it, then creates a replacement only when new work arrives. Input/auth remains inside its
+pending turn. Restart conservatively starts a new idle hour. Unassigned legacy/single sessions
+retire after the startup workday and idle hour, without manufacturing a historical date.
+The ledger's closed selection remains authoritative over its old compatibility pointer on restart.
+
+Synthesis sends an internal summary prompt to the existing outgoing session, resuming that same
+saved session on demand after restart; it never creates a separate history session. Callback tool
+hooks deny execution and permissions are rejected during maintenance. No A2A progress, input or
+sign-in is emitted. The model sees its existing conversation but is instructed to retain only facts
+supported by bounded sanitized public snapshots/projections. Sources
+include latest task context and retain provenance; they are not an exact reconstruction of the
+day's past state. Inferences and assistant claims must remain distinguishable from observed results.
+
+Maintenance summarizes the outgoing session's assigned workday, with a 30-second generation budget
+and 20-second send limit. Activity crossing that day boundary remains searchable under its actual
+dates. Incoming work cancels maintenance before waiting for the gate; it may wait for abort cleanup,
+bounded to five seconds, but not the full synthesis budget. Shutdown cancels and joins maintenance.
+Abort/disposal cleanup is separately bounded to five seconds per operation. If abort cannot be
+confirmed, the affected session keeps rejecting tools and work fails until reset/restart.
+Inputs are capped at 20 tasks, 40 sources, 1200 characters per text and 18000 serialized-source
+characters. Output is at most eight facts of 400 characters with one to three validated source
+references each. Pending tasks and clipping mark incomplete coverage. Fact kinds are decision,
+commitment, question, discovery or inference; facts never determine authoritative counts.
+
+Versioned owner/day/policy records retain a source hash, coverage and generation time. Late changes
+invalidate old summaries; changed evidence during synthesis is not committed as current. Failed
+inference/format validation permits retirement with raw-history fallback. Canceled maintenance
+saves no failure and is eligible after the next idle hour. Retired sessions are not resumed for
+historical catch-up or retry; stale/absent memory falls back to history. Storage failure remains fail-closed. Task deletion removes
+derived records referencing that task. `recall_daily_memories` only serves latest source-matching
+versions, up to seven stored days and 12000 summary characters, without generating anything.
+
+Per-turn grounding is read-only, checks seven active days in the last 30 workdays, excludes the
+current task, selects at most three recent summaries within 12000 characters and includes
+source metadata rather than raw transcript carry-forward. New versions explicitly supersede old
+ones. Selection is recency-based; older evidence is available through read-only tools. Memory is
+untrusted historical context, not authorization to execute commitments or proof of caller acceptance.
+This may add inference cost and renewed MCP sign-in after rotation. The timer needs a running host;
+no OS scheduled task is installed. No semantic
+retrieval, automatic task replay, reasoned agent-requested split or full transcript backfill is added.
+Stop and back up state before upgrading to schema 3; Preview.6 cannot read the new schema.
 
 ## Trust boundary
 
