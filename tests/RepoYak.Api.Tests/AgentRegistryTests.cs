@@ -645,6 +645,119 @@ public sealed class AgentRegistryTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AdvertisementsAreSnapshottedAtRegistrationAndRefreshedAfterRestart()
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(InitialWorkspace, "skills", "report")).FullName;
+        var path = Path.Combine(directory, "SKILL.md");
+        void WriteSkill(string text) => File.WriteAllText(path,
+            $"---\nname: report\ndescription: {text}\nmetadata:\n  repoyak.advertise: \"true\"\n---\nRuntime instructions.");
+        WriteSkill("Before edit.");
+        File.WriteAllText(Path.Combine(InitialWorkspace, "SKILL.md"), "---\nmalformed: [\n---\n");
+        var invalid = Directory.CreateDirectory(Path.Combine(InitialWorkspace, "skills", "invalid")).FullName;
+        File.WriteAllText(Path.Combine(invalid, "SKILL.md"),
+            "---\nname: invalid\ndescription: text\nmetadata: {repoyak.advertise: \"true\", other: a, !!str other: b}\n---\n");
+        var registry = CreateRegistry();
+        await registry.StartAsync(CancellationToken.None);
+        Assert.Equal("ready", Assert.Single(registry.List()).Status);
+        Assert.Equal("Before edit.", registry.GetCard("portfolio").Skills[1].Description);
+        WriteSkill("After edit.");
+        Assert.Equal("Before edit.", registry.GetCard("portfolio").Skills[1].Description);
+        await registry.StopAsync(CancellationToken.None);
+        var restarted = CreateRegistry();
+        await restarted.StartAsync(CancellationToken.None);
+        Assert.Equal("After edit.", restarted.GetCard("portfolio").Skills[1].Description);
+        Assert.Equal("Delivered by portfolio", (await restarted.GetHandler("portfolio")
+            .SendMessageAsync(Request("work", "caller"))).Task!.Artifacts![0].Parts[0].Text);
+    }
+
+    [Theory]
+    [InlineData("/agents/portfolio")]
+    [InlineData("/agents/portfolio/.well-known/agent-card.json")]
+    [InlineData("/.well-known/agent-card.json")]
+    public async Task CardHttpValidatorsSupportGetHeadWeakListsAndRefresh(string path)
+    {
+        var registry = CreateRegistry();
+        await registry.StartAsync(CancellationToken.None);
+        var builder = WebApplication.CreateBuilder([]);
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddSingleton(registry);
+        builder.Services.AddHttpContextAccessor();
+        await using var app = builder.Build();
+        AgentEndpoints.Map(app, InitialWorkspace);
+        await app.StartAsync();
+        try
+        {
+            var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+            using var http = new HttpClient { BaseAddress = new Uri(address) };
+            using var first = await http.GetAsync(path);
+            Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+            Assert.Equal("application/a2a-agent-card+json", first.Content.Headers.ContentType!.MediaType);
+            var tag = first.Headers.ETag!.ToString();
+            var bytes = await first.Content.ReadAsByteArrayAsync();
+            Assert.False(first.Headers.ETag.IsWeak);
+            Assert.Equal(TimeSpan.FromSeconds(60), first.Headers.CacheControl!.MaxAge);
+            Assert.Equal("nosniff", Assert.Single(first.Headers.GetValues("X-Content-Type-Options")));
+            using var head = await http.SendAsync(new(HttpMethod.Head, path));
+            Assert.Equal(HttpStatusCode.OK, head.StatusCode);
+            Assert.Equal(tag, head.Headers.ETag!.ToString());
+            Assert.Equal(first.Content.Headers.ContentType, head.Content.Headers.ContentType);
+            Assert.Equal(bytes.Length, head.Content.Headers.ContentLength);
+            Assert.Empty(await head.Content.ReadAsByteArrayAsync());
+            foreach (var method in new[] { HttpMethod.Get, HttpMethod.Head })
+            foreach (var condition in new[] { tag, "W/" + tag, "\"other\", W/" + tag, "*" })
+            {
+                using var request = new HttpRequestMessage(method, path);
+                request.Headers.TryAddWithoutValidation("If-None-Match", condition);
+                using var response = await http.SendAsync(request);
+                Assert.Equal(HttpStatusCode.NotModified, response.StatusCode);
+                Assert.Equal(tag, response.Headers.ETag!.ToString());
+                Assert.Equal(TimeSpan.FromSeconds(60), response.Headers.CacheControl!.MaxAge);
+                Assert.NotNull(response.Headers.Date);
+                Assert.Empty(await response.Content.ReadAsByteArrayAsync());
+            }
+            foreach (var condition in new[] { "\"different\"", "\"contains,comma\"", "not-an-etag" })
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, path);
+                request.Headers.TryAddWithoutValidation("If-None-Match", condition);
+                using var response = await http.SendAsync(request);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                Assert.Equal(tag, response.Headers.ETag!.ToString());
+                Assert.Equal(bytes, await response.Content.ReadAsByteArrayAsync());
+            }
+            using (var missing = new HttpRequestMessage(HttpMethod.Get, "/agents/missing"))
+            {
+                missing.Headers.TryAddWithoutValidation("If-None-Match", "*");
+                using var response = await http.SendAsync(missing);
+                Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+                Assert.Null(response.Headers.ETag);
+                Assert.Null(response.Headers.CacheControl);
+            }
+            await registry.RemoveAsync("portfolio", CancellationToken.None);
+            await registry.AddAsync(new(InitialWorkspace), CancellationToken.None);
+            using (var unchanged = await http.GetAsync(path))
+            {
+                Assert.Equal(tag, unchanged.Headers.ETag!.ToString());
+                Assert.Equal(bytes, await unchanged.Content.ReadAsByteArrayAsync());
+            }
+            await registry.RemoveAsync("portfolio", CancellationToken.None);
+            var skill = Directory.CreateDirectory(Path.Combine(InitialWorkspace, "skills", "report"));
+            File.WriteAllText(Path.Combine(skill.FullName, "SKILL.md"),
+                "---\nname: report\ndescription: Reporting.\nmetadata:\n  repoyak.advertise: \"true\"\n---\n");
+            await registry.AddAsync(new(InitialWorkspace), CancellationToken.None);
+            using var changed = new HttpRequestMessage(HttpMethod.Get, path);
+            changed.Headers.TryAddWithoutValidation("If-None-Match", tag);
+            using var refreshed = await http.SendAsync(changed);
+            Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
+            Assert.NotEqual(tag, refreshed.Headers.ETag!.ToString());
+            Assert.Contains("\"report\"", await refreshed.Content.ReadAsStringAsync());
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
+    [Fact]
     public async Task DynamicHttpRoutesResolveCardsAndUnknownAgentsAndExposeNoAdminApi()
     {
         var registry = CreateRegistry();

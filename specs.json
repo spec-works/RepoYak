@@ -1,6 +1,12 @@
 {
   "linkset": [
     {
+      "href": "https://github.com/spec-works/RepoYak/blob/main/docs/proposals/advertised-skills.md",
+      "type": "text/html",
+      "rel": "describedby",
+      "title": "RepoYak Advertised Workspace Skills (ADV-01 through ADV-29)"
+    },
+    {
       "href": "https://agent-plugins.org/specification",
       "type": "text/html",
       "rel": "describedby",
