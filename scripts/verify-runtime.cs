@@ -220,8 +220,47 @@ try
     var workspace = Path.Combine(stateDirectory, "workspace with spaces");
     Directory.CreateDirectory(workspace);
     await File.WriteAllTextAsync(Path.Combine(workspace, "README.md"), "# Package check\n\nDisposable workspace.");
+    var skillDirectory = Directory.CreateDirectory(Path.Combine(workspace, "skills", "package-report")).FullName;
+    var skillPath = Path.Combine(skillDirectory, "SKILL.md");
+    async Task WriteSkillAsync(string description) => await File.WriteAllTextAsync(skillPath,
+        $"---\nname: package-report\ndescription: {description}\nmetadata:\n  repoyak.advertise: \"true\"\n  repoyak.tags: 'package, verification'\n---\n",
+        timeout.Token);
+    await WriteSkillAsync("Release advertisement before restart.");
     await RunCommandAsync("add", workspace, "--id", "package-check", "--session-mode", "single");
     await VerifyRegistrationAsync(present: true);
+    var cardUrl = "/agents/package-check/.well-known/agent-card.json";
+    using var initialCardResponse = await http.GetAsync(cardUrl, timeout.Token);
+    initialCardResponse.EnsureSuccessStatusCode();
+    var initialTag = initialCardResponse.Headers.ETag
+        ?? throw new InvalidOperationException("Release card is missing ETag.");
+    var initialCard = await initialCardResponse.Content.ReadFromJsonAsync<AgentCard>(A2AJsonUtilities.DefaultOptions, timeout.Token);
+    if (initialCard?.Skills.Count != 2 || initialCard.Skills[0].Id != "agentic-workspace"
+        || initialCard.Skills[1].Id != "package-report"
+        || initialCard.Skills[1].Description != "Release advertisement before restart.")
+        throw new InvalidOperationException("Release card did not map the opted-in skill.");
+    using (var head = await http.SendAsync(new(HttpMethod.Head, cardUrl), timeout.Token))
+    {
+        if (head.StatusCode != HttpStatusCode.OK || !initialTag.Equals(head.Headers.ETag)
+            || (await head.Content.ReadAsByteArrayAsync(timeout.Token)).Length != 0
+            || head.Headers.CacheControl?.MaxAge != TimeSpan.FromSeconds(60))
+            throw new InvalidOperationException("Release HEAD card cache metadata was incorrect.");
+    }
+    using (var conditional = new HttpRequestMessage(HttpMethod.Get, cardUrl))
+    {
+        conditional.Headers.TryAddWithoutValidation("If-None-Match", "W/" + initialTag);
+        using var response = await http.SendAsync(conditional, timeout.Token);
+        if (response.StatusCode != HttpStatusCode.NotModified || !initialTag.Equals(response.Headers.ETag)
+            || response.Headers.CacheControl?.MaxAge != TimeSpan.FromSeconds(60)
+            || (await response.Content.ReadAsByteArrayAsync(timeout.Token)).Length != 0)
+            throw new InvalidOperationException("Release conditional card response was incorrect.");
+    }
+    await WriteSkillAsync("Release advertisement after restart.");
+    using (var snapshot = await http.GetAsync(cardUrl, timeout.Token))
+    {
+        if (!initialTag.Equals(snapshot.Headers.ETag))
+            throw new InvalidOperationException("File edits unexpectedly changed the registered card snapshot.");
+    }
+    Console.WriteLine("Release advertised skill mapping, GET/HEAD, weak conditional GET and snapshot checks succeeded.");
     var hostConfig = JsonSerializer.Deserialize<HostConfiguration>(
         await File.ReadAllTextAsync(configPath, timeout.Token), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
     if (!hostConfig.PersistentTasks || hostConfig.DefaultSessionMode != "daily"
@@ -292,6 +331,14 @@ try
     try
     {
         await VerifyRegistrationAsync(present: true);
+        using (var refreshed = await http.GetAsync(cardUrl, timeout.Token))
+        {
+            var refreshedCard = await refreshed.Content.ReadFromJsonAsync<AgentCard>(A2AJsonUtilities.DefaultOptions, timeout.Token);
+            if (initialTag.Equals(refreshed.Headers.ETag)
+                || refreshedCard?.Skills[1].Description != "Release advertisement after restart.")
+                throw new InvalidOperationException("Release restart did not refresh the skill and ETag.");
+        }
+        Console.WriteLine("Release restart refreshed advertised skills and ETag.");
         if ((await history.GetActiveSessionAsync(timeout.Token))?.Key != physicalSessions[1].Key)
             throw new InvalidOperationException("Installed host did not retain its ledger session selection after restart.");
         var taskClient = new A2AHttpJsonClient(new Uri(http.BaseAddress!, "/agents/package-check"), http);

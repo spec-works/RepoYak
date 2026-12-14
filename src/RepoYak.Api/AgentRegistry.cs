@@ -367,7 +367,9 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
             {
                 identity = identity with { Name = $"{persona}({identity.Name})" };
             }
-            var card = AgentCards.Create(_baseUrl, registration.Id, identity);
+            var advertisedSkills = knowledge.AdvertisedSkills(registration.Id,
+                warning => _logger.LogWarning("{AdvertisementWarning}", warning));
+            var card = AgentCards.Create(_baseUrl, registration.Id, identity, advertisedSkills);
             runtime = _factory(registration, knowledge);
             if (runtime is CopilotAgentService copilot && store is SqliteTaskStore history)
             {

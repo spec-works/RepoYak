@@ -4,7 +4,8 @@ namespace RepoYak.Api;
 
 public static class AgentCards
 {
-    public static AgentCard Create(string baseUrl, string id, RepositoryIdentity identity) => new()
+    public static AgentCard Create(string baseUrl, string id, RepositoryIdentity identity,
+        IEnumerable<AgentSkill>? advertisedSkills = null) => new()
     {
         Name = identity.Name,
         Description = identity.Description,
@@ -37,7 +38,8 @@ public static class AgentCards
                 Tags = ["agent", "knowledge", "skills", "tools"],
                 InputModes = ["text/plain", "application/json"],
                 OutputModes = ["text/plain", "application/json"]
-            }
+            },
+            .. (advertisedSkills ?? []).OrderBy(skill => skill.Id, StringComparer.Ordinal)
         ]
     };
 }

@@ -93,6 +93,10 @@ public sealed class RepositoryKnowledge
         .Order(StringComparer.OrdinalIgnoreCase)
         .ToList();
 
+    public List<A2A.AgentSkill> AdvertisedSkills(string agentId, Action<string> warn) =>
+        RepoYak.Api.AdvertisedSkills.Read(EnumerateRepositoryFiles().Where(path =>
+            Path.GetFileName(path).Equals("SKILL.md", StringComparison.OrdinalIgnoreCase)), agentId, warn);
+
     public string BuildContext(string question)
     {
         var terms = Regex.Matches(question.ToLowerInvariant(), @"[\p{L}\p{N}_-]{2,}")
