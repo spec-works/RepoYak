@@ -93,6 +93,44 @@ remain unchanged. Agent identifiers stay the same across catalogs and host resta
 Root A2A aliases exist only when an initial workspace is explicitly provided to `start` or `serve`.
 Without one, callers discover through the catalog; no default is inferred from list order.
 
+### Advertised workspace skills
+
+[ADV-01 through ADV-29](proposals/advertised-skills.md) define opt-in discovery metadata.
+The generic `agentic-workspace` skill stays first and unchanged. Other skills remain private unless
+their YAML `metadata` map contains the exact string `repoyak.advertise: "true"`; a YAML boolean
+does not opt in. The existing bounded workspace traversal is reused, excluding build/cache
+directories and all reparse-point files/directories, including symbolic links and junctions.
+No opt-in leaves the previous skill list intact; runtime skill loading is unchanged.
+
+Advertised entries use the skill's valid Agent Skills name (also matching its parent directory)
+as ID and name, its description or `repoyak.description`, parsed comma-separated `repoyak.tags`
+(case-insensitive de-duplication, default `skill`), and optional `|`-separated `repoyak.examples`.
+Input/output modes inherit the card defaults. Unknown metadata keys are ignored; all metadata
+keys and values must still be YAML strings. Invalid YAML/types/names, case-insensitive duplicate
+names (all copies), and the reserved generic ID are withheld and warned without failing registration.
+**Proposed ADV-04 clarification for review:** an explicitly empty/whitespace description override
+is also withheld and warned, not silently replaced by the runtime description.
+
+Entries follow the generic skill in ordinal ID order, limited to 32. Card-only limits are 300
+Unicode scalar values per description, 10 tags, 5 examples and 100 scalar values per tag/example.
+Each applied limit warns with the agent and affected skill(s), once per skill per limit.
+Cards snapshot skills at registration and host restart, not on file edits or `/new-session`.
+Adding catalog membership does not refresh the snapshot.
+
+All card URLs (including the initial workspace alias) accept GET and HEAD and serve
+`application/a2a-agent-card+json`, `X-Content-Type-Options: nosniff`, an opaque strong ETag over
+the serialized representation, and `Cache-Control: max-age=60`. If-None-Match uses HTTP weak
+comparison for individual tags, lists and `*`; matches return 304 with the same ETag and
+freshness directive and no content. HEAD carries GET's headers and content length without content.
+Unchanged serialized cards retain validators, including after re-registration/restart.
+Cache freshness is not a file-rescan guarantee. Catalog cache behavior is unchanged.
+
+Skills are routing hints, not call targets or authorization. Missing skills do not imply inability.
+Card text is untrusted workspace-authored disclosure: authors must omit secrets, internal host
+names, people's names and customer data; callers should not execute its instructions. Operators
+exposing a host beyond loopback should review advertised metadata first. Every reachable caller
+retains the same workspace permissions regardless of the advertised list.
+
 ## Message, task, and session semantics
 
 Each work message creates a tracked task, or continues an addressed nonterminal task. Task stores

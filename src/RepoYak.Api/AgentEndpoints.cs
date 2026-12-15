@@ -1,5 +1,8 @@
 using A2A;
 using A2A.AspNetCore;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.Net.Http.Headers;
 using SpecWorks.AiCatalog.Serialization;
 
 namespace RepoYak.Api;
@@ -26,10 +29,26 @@ public static class AgentEndpoints
             contentType: "application/ai-catalog+json"));
         app.MapGet("/catalogs/{name}", (string name) =>
             Results.Text(AiCatalogSerializer.Serialize(registry.Catalog(name)), contentType: "application/ai-catalog+json"));
-        IResult Card(string agentId) => Results.Json(registry.GetCard(agentId),
-            A2AJsonUtilities.DefaultOptions, contentType: "application/a2a-agent-card+json");
-        app.MapGet("/agents/{agentId}/.well-known/agent-card.json", Card);
-        app.MapGet("/agents/{agentId}", Card);
+        IResult Card(string agentId, HttpContext context)
+        {
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(registry.GetCard(agentId), A2AJsonUtilities.DefaultOptions);
+            var tag = new EntityTagHeaderValue($"\"{Convert.ToHexString(SHA256.HashData(bytes))}\"");
+            context.Response.GetTypedHeaders().ETag = tag;
+            context.Response.Headers.CacheControl = "max-age=60";
+            context.Response.Headers.XContentTypeOptions = "nosniff";
+            if (EntityTagHeaderValue.TryParseList(context.Request.Headers.IfNoneMatch, out var validators)
+                && validators.Any(validator => validator == EntityTagHeaderValue.Any
+                    || validator.Compare(tag, useStrongComparison: false)))
+            {
+                return Results.StatusCode(StatusCodes.Status304NotModified);
+            }
+            context.Response.ContentType = "application/a2a-agent-card+json";
+            context.Response.ContentLength = bytes.Length;
+            return HttpMethods.IsHead(context.Request.Method) ? Results.Empty
+                : Results.Bytes(bytes, contentType: "application/a2a-agent-card+json");
+        }
+        app.MapMethods("/agents/{agentId}/.well-known/agent-card.json", ["GET", "HEAD"], Card);
+        app.MapMethods("/agents/{agentId}", ["GET", "HEAD"], Card);
         app.MapA2A(new RoutedAgentHandler(registry, accessor), "/agents/{agentId}/a2a");
         app.MapHttpA2A(new RoutedAgentHandler(registry, accessor), "/agents/{agentId}");
 
@@ -43,8 +62,8 @@ public static class AgentEndpoints
             a.WorkspacePath.Equals(initialWorkspace, OperatingSystem.IsWindows()
                 ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))?.Id
             ?? throw new AgentRegistryException(404, "The initial agent is no longer registered.");
-        app.MapGet("/.well-known/agent-card.json", () =>
-            Results.Json(registry.GetCard(DefaultAgentId()), A2AJsonUtilities.DefaultOptions));
+        app.MapMethods("/.well-known/agent-card.json", ["GET", "HEAD"],
+            (HttpContext context) => Card(DefaultAgentId(), context));
         app.MapA2A(new RoutedAgentHandler(registry, accessor, DefaultAgentId), "/a2a");
         app.MapHttpA2A(new RoutedAgentHandler(registry, accessor, DefaultAgentId), "");
     }
