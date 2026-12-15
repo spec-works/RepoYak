@@ -222,7 +222,8 @@ public sealed class CopilotAgentService : IHostedAgentRuntime
     public async Task<string> AskAsync(string taskId, string question, CancellationToken cancellationToken,
         Func<string, CancellationToken, Task>? reportProgress = null,
         Func<AgentInputRequest, CancellationToken, Task<AgentInputResponse>>? requestInput = null,
-        Func<AgentAuthenticationRequest, CancellationToken, Task>? requestAuthentication = null)
+        Func<AgentAuthenticationRequest, CancellationToken, Task>? requestAuthentication = null,
+        Action<AgentTraceEvent>? reportTrace = null)
     {
         AgentWorkRequests.Validate(question);
         using var activity = TrackRequest();
@@ -314,6 +315,11 @@ public sealed class CopilotAgentService : IHostedAgentRuntime
             });
             using var subscription = _session.On<SessionEvent>(evt =>
             {
+                if (reportTrace is not null)
+                {
+                    var trace = AgentTraceEvent.FromSdkEvent(evt, _clock.GetUtcNow());
+                    if (trace is not null) reportTrace(trace);
+                }
                 var text = evt switch
                 {
                     AssistantIntentEvent intent => intent.Data.Intent,

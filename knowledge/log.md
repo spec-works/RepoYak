@@ -40,3 +40,14 @@
   milestone has no completed entries or release document; publication facts and source states
   are preserved. No package version, publication, installed tool, host, commit or remote tracker
   was changed. Historical maintenance entries above retain their original terminology/layouts.
+
+- **preview7-preflight-20261205** | 2026-12-05T10:32:33.9947941-05:00 | Actor: GitHub Copilot.
+  Recorded implementation commit 9ce7cf3dcce648f0cb08b21b3c2b4e9f9d5087d8 on three accepted
+  Changes, moved them from proposals into the milestone changelog as merged, and closed their
+  implementation Issues after acceptance review and 223 passing tests. Delivery remains open.
+  Set the project/candidate examples to Preview.7 and verified a warning-free Release build
+  stamped with that version and implementation source revision. Prepared fresh isolated test
+  state outside the repository without copying production history or credentials; the existing
+  Preview.6 host remains running and healthy. No package, release document, publication, global
+  installation, production-state migration or stopped-state backup was performed. A production
+  upgrade still requires a stopped-state backup. These preflight edits are not yet committed.

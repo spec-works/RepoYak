@@ -13,8 +13,12 @@ Proposed Changes remain in [proposals](../knowledge/proposals/) and are not comp
 
 [Milestone scope and issues](../knowledge/milestones/0.2.0-preview.7/milestone.md).
 
-No completed changelog entries recorded yet.
-
+- [SDK slash-command filtering](../knowledge/milestones/0.2.0-preview.7/changelog/change-0f098dae-e6d6-4a6e-9773-a3c125415e57.md) Reject top-level slash-prefixed work before SDK/session side effects while preserving prose and pending-input data.
+  Implementation: [`9ce7cf3dcce6`](https://github.com/spec-works/RepoYak/commit/9ce7cf3dcce648f0cb08b21b3c2b4e9f9d5087d8).
+- [Idle summaries and durable session retirement](../knowledge/milestones/0.2.0-preview.7/changelog/change-45b1ba6a-5b9b-4c81-9783-11d281eddf5a.md) Replace request-path isolated synthesis with outgoing-session summaries after the workday ends and an idle hour.
+  Implementation: [`9ce7cf3dcce6`](https://github.com/spec-works/RepoYak/commit/9ce7cf3dcce648f0cb08b21b3c2b4e9f9d5087d8).
+- [Bounded history recall and deterministic analytics](../knowledge/milestones/0.2.0-preview.7/changelog/change-d2f6b8cc-f7b1-49c3-9c37-cae7473a1c62.md) Add owner-scoped public-history tools with date policy, source provenance and bounded results.
+  Implementation: [`9ce7cf3dcce6`](https://github.com/spec-works/RepoYak/commit/9ce7cf3dcce648f0cb08b21b3c2b4e9f9d5087d8).
 
 ## SpecWorks.RepoYak.Cli 0.2.0-preview.6
 

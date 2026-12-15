@@ -254,6 +254,50 @@ public sealed class AgentInputTests
         Assert.Equal(TaskState.InputRequired, (await first.GetTaskAsync(new GetTaskRequest { Id = task.Id })).Status.State);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AtifCaptureSurvivesInputContinuationWithoutExportingFormValues(bool streaming)
+    {
+        var runtime = new InputRuntime(new AgentInputRequest("elicitation", "Choose an option."));
+        await using var server = CreateServer(runtime);
+        var request = Request("Begin this task.");
+        request.Configuration = new SendMessageConfiguration { AcceptedOutputModes = [AtifTrajectory.MediaType] };
+        var pending = await SendAsync(server, request, streaming);
+        Assert.Equal(TaskState.InputRequired, pending.Status.State);
+        var reply = DataRequest(pending.Id, """{"action":"accept","content":{"value":"private-form-value"}}""");
+        var completed = await SendAsync(server, reply, streaming);
+        Assert.Equal(TaskState.Completed, completed.Status.State);
+        var data = Assert.Single(completed.Artifacts!).Parts.Single().Data!.Value;
+        Assert.Contains("Begin this task.", data.GetRawText());
+        Assert.Contains("Choose an option.", data.GetRawText());
+        Assert.Contains("Elicitation response: accept.", data.GetRawText());
+        Assert.DoesNotContain("private-form-value", data.GetRawText());
+    }
+
+    [Fact]
+    public async Task CanceledAtifTaskRetainsItsPartialTrajectory()
+    {
+        var runtime = new InputRuntime(new AgentInputRequest("user_input", "Continue?"));
+        await using var server = CreateServer(runtime);
+        var request = Request("Begin this task.");
+        request.Configuration = new SendMessageConfiguration { AcceptedOutputModes = [AtifTrajectory.MediaType] };
+        var pending = await SendAsync(server, request, false);
+        await server.CancelTaskAsync(new CancelTaskRequest { Id = pending.Id });
+        await runtime.Canceled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        AgentTask canceled;
+        do
+        {
+            canceled = await server.GetTaskAsync(new GetTaskRequest { Id = pending.Id }, timeout.Token);
+            if (canceled.Artifacts?.Count > 0) break;
+            await Task.Delay(10, timeout.Token);
+        } while (true);
+        Assert.Equal(TaskState.Canceled, canceled.Status.State);
+        var data = Assert.Single(canceled.Artifacts!).Parts.Single().Data!.Value;
+        Assert.Equal("canceled", data.GetProperty("extra").GetProperty("task_outcome").GetString());
+    }
+
     private static InputAwareA2AServer CreateServer(InputRuntime runtime) => new(
         new RepositoryAgentHandler(runtime, NullLogger<RepositoryAgentHandler>.Instance),
         new InMemoryTaskStore(), new ChannelEventNotifier(), NullLogger<A2AServer>.Instance,
@@ -308,7 +352,8 @@ public sealed class AgentInputTests
         public async Task<string> AskAsync(string taskId, string question, CancellationToken cancellationToken,
             Func<string, CancellationToken, Task>? reportProgress = null,
             Func<AgentInputRequest, CancellationToken, Task<AgentInputResponse>>? requestInput = null,
-            Func<AgentAuthenticationRequest, CancellationToken, Task>? requestAuthentication = null)
+            Func<AgentAuthenticationRequest, CancellationToken, Task>? requestAuthentication = null,
+            Action<AgentTraceEvent>? reportTrace = null)
         {
             Turns++;
             using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

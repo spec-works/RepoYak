@@ -124,6 +124,49 @@ is in memory and does not survive restart. Answer or cancel pending input before
 This does not add caller authentication or change automatic tool permission approval. Do not send
 credentials or secrets in input replies, which are part of the task's history.
 
+### ATIF output negotiation
+
+Clients can advertise support for the experimental, implementation-defined media type
+`application/vnd.atif+json` in the initial A2A request:
+
+```json
+{
+  "configuration": {
+    "acceptedOutputModes": ["text/plain", "application/vnd.atif+json"]
+  }
+}
+```
+
+This is output capability negotiation, not an ATIF input or a replacement HTTP transport.
+The agent card advertises this output mode. Existing clients receive the same text result.
+When ATIF is accepted, the task also returns an `ATIF trajectory` artifact containing a JSON
+data part with that media type and `schema_version: "ATIF-v1.8"`. If ATIF is accepted without
+`text/plain`, only the trajectory result artifact is returned. Status, input and authentication
+messages remain ordinary A2A control messages. Output capability is fixed at task creation;
+continuation replies need not repeat it. Completed, failed and canceled executions retain their
+completed or partial trajectory in the normal task store, including streaming and later retrieval.
+
+The `public-task-v1` projection follows the
+[ATIF specification](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md)
+and covers only the current A2A task, not its shared SDK session. It records the original public
+request, public assistant messages, input/authentication boundaries, and root-level tool names,
+generated call IDs and observed success/failure. SDK turn IDs group tool calls with their
+observations; generated call IDs correlate each observation within its step. Unknown metrics and
+inference counts are omitted. Timestamps record when the host observed an event.
+
+Tool arguments are represented by empty objects explicitly marked `arguments_redacted`; raw
+results are replaced by an omission notice marked `output_redacted`. Injected prompts/context,
+reasoning, encrypted content, subagent internals, authorization links and submitted form values
+are not exported. Common credential patterns in public text are redacted, but this is not a
+general-purpose secret detector or a new authorization boundary. The artifact is an explicitly
+limited observable projection, not a replay-complete or training-complete transcript. Clients
+must still be trusted to receive the agent's public response.
+
+Capture is bounded to 128 steps, 256 tool calls, 4,096 characters per public message and a
+32,768-character source-text budget. `extra.truncated` reports clipping and `extra.incomplete`
+reports missing completion events or a non-completed task. `extra.task_outcome` distinguishes
+`completed`, `failed` and `canceled`. No existing history is reconstructed or silently exported.
+
 ### Local MCP authentication
 
 RepoYak currently implements the **local personal-agent** deployment profile: a trusted local

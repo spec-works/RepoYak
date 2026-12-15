@@ -1,6 +1,7 @@
 using A2A;
 using System.Collections.Concurrent;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace RepoYak.Api;
 
@@ -99,6 +100,13 @@ public sealed class RepositoryAgentHandler(IAgentRuntime agent, ILogger<Reposito
         await updater.StartWorkAsync(cancellationToken: cancellationToken);
         using var inputGate = new SemaphoreSlim(1, 1);
         using var eventGate = new SemaphoreSlim(1, 1);
+        var trajectory = AtifTrajectory.IsAccepted(context.Configuration) ? new AtifTrajectory(context.TaskId) : null;
+        trajectory?.AddMessage("user", userText);
+        async Task ExportTrajectoryAsync(string outcome, string? message, CancellationToken token)
+        {
+            if (trajectory is not null)
+                await updater.AddArtifactAsync([trajectory.Finish(outcome, message)], name: "ATIF trajectory", cancellationToken: token);
+        }
         string answer;
         try
         {
@@ -121,6 +129,7 @@ public sealed class RepositoryAgentHandler(IAgentRuntime agent, ILogger<Reposito
                 async (request, token) =>
                 {
                     await inputGate.WaitAsync(token);
+                    trajectory?.AddMessage("agent", request.Url is null ? request.Question : "Browser input requested; URL omitted.");
                     var pending = new PendingInput(Guid.NewGuid().ToString("N"), request);
                     try
                     {
@@ -159,6 +168,8 @@ public sealed class RepositoryAgentHandler(IAgentRuntime agent, ILogger<Reposito
                             eventGate.Release();
                         }
                         var response = await pending.Response.Task.WaitAsync(token);
+                        trajectory?.AddMessage("user", request.Kind == "user_input" ? response.Answer ?? ""
+                            : $"Elicitation response: {response.Action}. Submitted values omitted.");
                         await eventGate.WaitAsync(token);
                         try
                         {
@@ -180,6 +191,7 @@ public sealed class RepositoryAgentHandler(IAgentRuntime agent, ILogger<Reposito
                 async (request, token) =>
                 {
                     await inputGate.WaitAsync(token);
+                    trajectory?.AddMessage("system", "Local MCP authentication requested; authorization details omitted.");
                     var pending = new PendingAuthentication(Guid.NewGuid().ToString("N"), request);
                     try
                     {
@@ -215,6 +227,7 @@ public sealed class RepositoryAgentHandler(IAgentRuntime agent, ILogger<Reposito
                             eventGate.Release();
                         }
                         await request.Completion.WaitAsync(token);
+                        trajectory?.AddMessage("system", "Local MCP authentication completed.");
                         await eventGate.WaitAsync(token);
                         try
                         {
@@ -231,10 +244,11 @@ public sealed class RepositoryAgentHandler(IAgentRuntime agent, ILogger<Reposito
                         _pendingAuthentications.TryRemove(context.TaskId, out _);
                         inputGate.Release();
                     }
-                });
+                }, trajectory is null ? null : trajectory.Record);
         }
         catch (PersonaSelectionException exception)
         {
+            await ExportTrajectoryAsync("failed", exception.Message, cancellationToken);
             await updater.FailAsync(new Message
             {
                 MessageId = Guid.NewGuid().ToString("N"),
@@ -248,19 +262,57 @@ public sealed class RepositoryAgentHandler(IAgentRuntime agent, ILogger<Reposito
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             logger.LogError(exception, "Agent execution failed for task {TaskId}", context.TaskId);
+            await ExportTrajectoryAsync("failed", ExecutionFailureMessage(exception, context.TaskId), cancellationToken);
             await updater.FailAsync(new Message
             {
                 MessageId = Guid.NewGuid().ToString("N"),
                 TaskId = context.TaskId,
                 ContextId = context.ContextId,
                 Role = Role.Agent,
-                Parts = [Part.FromText("Agent execution failed. Check the host logs for details.")]
+                Parts = [Part.FromText(ExecutionFailureMessage(exception, context.TaskId))]
             }, cancellationToken: cancellationToken);
             return;
         }
-        await updater.AddArtifactAsync(
-            [Part.FromText(answer)], name: "Result", cancellationToken: cancellationToken);
+        catch (OperationCanceledException)
+        {
+            await ExportTrajectoryAsync("canceled", null, CancellationToken.None);
+            throw;
+        }
+        if (trajectory is null || context.Configuration?.AcceptedOutputModes?.Contains("text/plain", StringComparer.OrdinalIgnoreCase) == true)
+            await updater.AddArtifactAsync([Part.FromText(answer)], name: "Result", cancellationToken: cancellationToken);
+        await ExportTrajectoryAsync("completed", answer, cancellationToken);
         await updater.CompleteAsync(cancellationToken: cancellationToken);
+    }
+
+    private static string ExecutionFailureMessage(Exception exception, string taskId)
+    {
+        for (Exception? cause = exception; cause is not null; cause = cause.InnerException)
+        {
+            if (cause is not InvalidOperationException) continue;
+            if (cause.Message.StartsWith("Copilot runtime wrapper not found at '", StringComparison.Ordinal))
+            {
+                return "The host's bundled Copilot runtime is missing or incomplete. "
+                    + "The host operator must restore the entire publish directory or rebuild RepoYak before retrying. "
+                    + $"Task ID: {taskId}.";
+            }
+            var mismatch = Regex.Match(cause.Message,
+                @"\ASDK protocol version mismatch: SDK supports versions ([0-9]{1,6})-([0-9]{1,6}), but server reports version ([0-9]{1,6})\.");
+            if (mismatch.Success)
+            {
+                return $"The host's Copilot SDK supports protocol {mismatch.Groups[1].Value}-{mismatch.Groups[2].Value}, "
+                    + $"but its selected runtime reports protocol {mismatch.Groups[3].Value}. "
+                    + "The host operator must restart RepoYak with its matching bundled runtime or rebuild the SDK/runtime together. "
+                    + $"Retry after the host is fixed. Task ID: {taskId}.";
+            }
+        }
+        var explanation = exception switch
+        {
+            TimeoutException => "The agent timed out. Retry the task; if it keeps timing out, ask the host operator to check runtime availability.",
+            OperationCanceledException => "The runtime canceled the agent's execution. Retry the task; if it recurs, ask the host operator to check the runtime.",
+            IOException => "The agent encountered a runtime I/O failure. Retry the task; if it recurs, ask the host operator to check the runtime connection.",
+            _ => "Agent execution failed unexpectedly. Ask the host operator to check the logs using this task ID."
+        };
+        return $"{explanation} Task ID: {taskId}.";
     }
 
     private static Message InputMessage(RequestContext context, List<Part> parts) => new()

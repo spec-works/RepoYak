@@ -25,7 +25,7 @@ See [contributing](CONTRIBUTING.md) and the [MIT license](LICENSE).
 
 Repository-native issues, milestones and change evidence live in the [OKF engineering bundle](knowledge/index.md),
 using the local IssuesSkill profile. Source implementation, integration and publication are tracked separately.
-The [generated changelog](docs/changelog.md) projects its reconstructed releases and proposed changes.
+The [generated changelog](docs/changelog.md) projects reconstructed releases and completed milestone Changes.
 
 Design material: [persistent task and session history proposal](docs/proposals/persistent-task-and-session-history.html),
 grounded in the imported [Agents, Tasks, and Sessions design note](docs/design-notes/agents-tasks-and-sessions.md).
@@ -60,21 +60,25 @@ dotnet tool install --global SpecWorks.RepoYak.Cli --version 0.2.0-preview.6
 repoyak start
 ```
 
-To build and install from an authorized local checkout:
+To build a candidate from an authorized checkout and install it into a disposable tool directory:
 
 ```powershell
 dotnet pack .\src\RepoYak.Api\RepoYak.Api.csproj -c Release `
-  -p:Version=0.2.0-preview.6 --output .\artifacts\packages
-dotnet tool install --global SpecWorks.RepoYak.Cli --version 0.2.0-preview.6 `
-  --add-source .\artifacts\packages
-repoyak --version
-repoyak start
+  -p:Version=0.2.0-preview.7 --output .\artifacts\packages
+dotnet tool install SpecWorks.RepoYak.Cli --version 0.2.0-preview.7 `
+  --tool-path .\artifacts\preview7-test-tool --add-source .\artifacts\packages
+.\artifacts\preview7-test-tool\repoyak.cmd --version
+.\artifacts\preview7-test-tool\repoyak.cmd start `
+  --config .\artifacts\preview7-test-host.json --port 5087
 ```
 
 Keep all five generated packages together: the manifest plus `.win-x64`, `.win-arm64`,
 `.osx-x64`, and `.osx-arm64`
 packages. Do not install the RID packages directly. See [tool packaging and release](docs/nuget-tool.md)
 for the local verification command and the gated publication workflow.
+Choose a free test port and fresh configuration/workspaces; do not replace a running global
+installation or open production history with the candidate. Stop and back up production state
+before any separately authorized upgrade, because Preview.6 cannot read schema 3.
 
 ### Build and run on macOS
 

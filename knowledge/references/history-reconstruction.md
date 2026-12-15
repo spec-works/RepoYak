@@ -58,7 +58,7 @@ renames are explicit. RID asset contents/digests, old installed runtimes and his
 tests were not independently rerun. A lookup of SpecWorks.AgentDock.Cli returned no registration;
 earlier AgentDock publication remains unestablished, not asserted never to have happened.
 
-The current dirty working tree based on `f09f1d06095d931aa420d3ab053075eee44ec3a4` passed 223 tests
+The bootstrap working tree based on `f09f1d06095d931aa420d3ab053075eee44ec3a4` passed 223 tests
 on 2026-12-04. That is not an immutable implementation commit or a historical release test run.
 No package, tag, remote issue, repository setting, installed tool or running host was changed.
 

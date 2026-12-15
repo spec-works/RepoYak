@@ -53,6 +53,57 @@ public sealed class SqliteTaskStoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task NegotiatedAtifArtifactSurvivesStoreReopen()
+    {
+        var store = new SqliteTaskStore(Database, Owner);
+        string id;
+        await using (var server = new InputAwareA2AServer(
+            new RepositoryAgentHandler(new CountingRuntime(), NullLogger<RepositoryAgentHandler>.Instance, recordRequests: true),
+            store, new ChannelEventNotifier(), NullLogger<A2AServer>.Instance, new A2AServerOptions { SupportsStreaming = true }))
+        {
+            var response = await server.SendMessageAsync(new SendMessageRequest
+            {
+                Message = new Message { MessageId = "request", Role = Role.User, Parts = [Part.FromText("Begin this task.")] },
+                Configuration = new SendMessageConfiguration { AcceptedOutputModes = [AtifTrajectory.MediaType] }
+            });
+            id = response.Task!.Id;
+            Assert.Equal(TaskState.Completed, response.Task.Status.State);
+        }
+        var loaded = (await new SqliteTaskStore(Database, Owner).GetTaskAsync(id))!;
+        var part = Assert.Single(loaded.Artifacts!).Parts.Single();
+        Assert.Equal(AtifTrajectory.MediaType, part.MediaType);
+        Assert.Equal(id, part.Data!.Value.GetProperty("trajectory_id").GetString());
+        Assert.Equal("completed", part.Data.Value.GetProperty("extra").GetProperty("task_outcome").GetString());
+    }
+
+    [Fact]
+    public async Task CanceledAtifArtifactIsPersistedWithoutFailingTheStore()
+    {
+        var store = new SqliteTaskStore(Database, Owner);
+        string id;
+        await using (var server = new InputAwareA2AServer(
+            new RepositoryAgentHandler(new CallbackRuntime(authentication: false), NullLogger<RepositoryAgentHandler>.Instance, recordRequests: true),
+            store, new ChannelEventNotifier(), NullLogger<A2AServer>.Instance, new A2AServerOptions { SupportsStreaming = true }))
+        {
+            var pending = (await server.SendMessageAsync(new SendMessageRequest
+            {
+                Message = new Message { MessageId = "request", Role = Role.User, Parts = [Part.FromText("Begin this task.")] },
+                Configuration = new SendMessageConfiguration { AcceptedOutputModes = [AtifTrajectory.MediaType] }
+            })).Task!;
+            id = pending.Id;
+            Assert.Equal(TaskState.InputRequired, pending.Status.State);
+            await server.CancelTaskAsync(new CancelTaskRequest { Id = id });
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while ((await store.GetTaskAsync(id, timeout.Token))!.Artifacts?.Count is not > 0)
+                await Task.Delay(10, timeout.Token);
+            store.EnsureAvailable();
+        }
+        var loaded = (await new SqliteTaskStore(Database, Owner).GetTaskAsync(id))!;
+        Assert.Equal(TaskState.Canceled, loaded.Status.State);
+        Assert.Equal("canceled", Assert.Single(loaded.Artifacts!).Parts.Single().Data!.Value.GetProperty("extra").GetProperty("task_outcome").GetString());
+    }
+
+    [Fact]
     public async Task SnapshotsAndTransitionsSurviveReopenAndDuplicateSavesAreIdempotent()
     {
         var store = new SqliteTaskStore(Database, Owner);
@@ -338,7 +389,8 @@ public sealed class SqliteTaskStoreTests : IAsyncLifetime
         public async Task<string> AskAsync(string taskId, string question, CancellationToken cancellationToken,
             Func<string, CancellationToken, Task>? reportProgress = null,
             Func<AgentInputRequest, CancellationToken, Task<AgentInputResponse>>? requestInput = null,
-            Func<AgentAuthenticationRequest, CancellationToken, Task>? requestAuthentication = null)
+            Func<AgentAuthenticationRequest, CancellationToken, Task>? requestAuthentication = null,
+            Action<AgentTraceEvent>? reportTrace = null)
         {
             Calls++;
             if (authentication)
@@ -361,7 +413,8 @@ public sealed class SqliteTaskStoreTests : IAsyncLifetime
         public Task<string> AskAsync(string taskId, string question, CancellationToken cancellationToken,
             Func<string, CancellationToken, Task>? reportProgress = null,
             Func<AgentInputRequest, CancellationToken, Task<AgentInputResponse>>? requestInput = null,
-            Func<AgentAuthenticationRequest, CancellationToken, Task>? requestAuthentication = null)
+            Func<AgentAuthenticationRequest, CancellationToken, Task>? requestAuthentication = null,
+            Action<AgentTraceEvent>? reportTrace = null)
         {
             Calls++;
             return Task.FromResult("done");

@@ -5,7 +5,8 @@ public interface IAgentRuntime
     Task<string> AskAsync(string taskId, string question, CancellationToken cancellationToken,
         Func<string, CancellationToken, Task>? reportProgress = null,
         Func<AgentInputRequest, CancellationToken, Task<AgentInputResponse>>? requestInput = null,
-        Func<AgentAuthenticationRequest, CancellationToken, Task>? requestAuthentication = null);
+        Func<AgentAuthenticationRequest, CancellationToken, Task>? requestAuthentication = null,
+        Action<AgentTraceEvent>? reportTrace = null);
     Task StartNewSessionAsync(CancellationToken cancellationToken);
 }
 

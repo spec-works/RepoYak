@@ -26,7 +26,7 @@ public static class AgentCards
         ],
         Capabilities = new AgentCapabilities { Streaming = true },
         DefaultInputModes = ["text/plain", "application/json"],
-        DefaultOutputModes = ["text/plain", "application/json"],
+        DefaultOutputModes = ["text/plain", "application/json", AtifTrajectory.MediaType],
         Skills =
         [
             new AgentSkill
@@ -36,7 +36,7 @@ public static class AgentCards
                 Description = "An agentic assistant grounded in this workspace's knowledge, instructions, and skills.",
                 Tags = ["agent", "knowledge", "skills", "tools"],
                 InputModes = ["text/plain", "application/json"],
-                OutputModes = ["text/plain", "application/json"]
+                OutputModes = ["text/plain", "application/json", AtifTrajectory.MediaType]
             }
         ]
     };

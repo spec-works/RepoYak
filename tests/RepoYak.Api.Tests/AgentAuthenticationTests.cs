@@ -42,6 +42,24 @@ public sealed class AgentAuthenticationTests
     }
 
     [Fact]
+    public async Task AtifCapturesAuthenticationBoundariesWithoutExportingTheAuthorizationLink()
+    {
+        var runtime = new AuthenticationRuntime();
+        await using var server = CreateServer(runtime);
+        var request = Request("Begin this task.");
+        request.Configuration = new SendMessageConfiguration { AcceptedOutputModes = [AtifTrajectory.MediaType] };
+        var pending = (await server.SendMessageAsync(request)).Task!;
+        Assert.Equal(TaskState.AuthRequired, pending.Status.State);
+        runtime.Connections[0].TrySetResult();
+        var completed = await WaitForStateAsync(server, pending.Id, TaskState.Completed);
+        var json = Assert.Single(completed.Artifacts!).Parts.Single().Data!.Value.GetRawText();
+        Assert.Contains("Local MCP authentication requested", json);
+        Assert.Contains("Local MCP authentication completed", json);
+        Assert.DoesNotContain("example.invalid", json);
+        Assert.DoesNotContain("opaque", json);
+    }
+
+    [Fact]
     public async Task HttpClientGetsASignInLinkAndCanPollWithoutSendingCredentials()
     {
         var runtime = new AuthenticationRuntime();
@@ -218,7 +236,8 @@ public sealed class AgentAuthenticationTests
         public async Task<string> AskAsync(string taskId, string question, CancellationToken cancellationToken,
             Func<string, CancellationToken, Task>? reportProgress = null,
             Func<AgentInputRequest, CancellationToken, Task<AgentInputResponse>>? requestInput = null,
-            Func<AgentAuthenticationRequest, CancellationToken, Task>? requestAuthentication = null)
+            Func<AgentAuthenticationRequest, CancellationToken, Task>? requestAuthentication = null,
+            Action<AgentTraceEvent>? reportTrace = null)
         {
             Turns++;
             try
