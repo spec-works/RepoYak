@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace RepoYak.Api;
@@ -40,50 +39,26 @@ public sealed class RepositoryKnowledge
         {
             throw new DirectoryNotFoundException($"Repository directory does not exist: {_rootPath}");
         }
-
-        if (!File.Exists(Path.Combine(_rootPath, ".git")) && !Directory.Exists(Path.Combine(_rootPath, ".git")))
-        {
-            throw new InvalidOperationException($"Configured path is not a supported repository folder: {_rootPath}");
-        }
     }
 
     public string RootPath => _rootPath;
+
+    public bool IsGitRepository => File.Exists(Path.Combine(_rootPath, ".git"))
+        || Directory.Exists(Path.Combine(_rootPath, ".git"));
 
     public RepositoryIdentity Identity
     {
         get
         {
-            var fallback = ReadmeIdentity;
-            var profilePath = Path.Combine(_rootPath, ".agent", "agent-profile.json");
-            if (!File.Exists(profilePath))
-            {
-                return fallback;
-            }
-
-            var profile = JsonSerializer.Deserialize<AgentProfile>(File.ReadAllText(profilePath), new JsonSerializerOptions
-            {
-                PropertyNameCaseInsensitive = true
-            }) ?? throw new InvalidOperationException($"Agent profile is empty: {profilePath}");
-
-            return new RepositoryIdentity(
-                string.IsNullOrWhiteSpace(profile.Name) ? fallback.Name : profile.Name.Trim(),
-                string.IsNullOrWhiteSpace(profile.Description) ? fallback.Description : profile.Description.Trim());
-        }
-    }
-
-    private RepositoryIdentity ReadmeIdentity
-    {
-        get
-        {
+            var name = new DirectoryInfo(_rootPath).Name;
             var readmePath = Path.Combine(_rootPath, "README.md");
             if (!File.Exists(readmePath))
             {
-                return new RepositoryIdentity("Agent", "An agentic assistant grounded in configured workspace content.");
+                return new RepositoryIdentity(name, "An agentic assistant grounded in configured workspace content.");
             }
 
             var readme = File.ReadAllText(readmePath);
             var heading = Regex.Match(readme, @"(?m)^#\s+(.+?)\s*#*\s*$");
-            var name = heading.Success ? heading.Groups[1].Value.Trim() : "Agent";
             var description = FindReadmeDescription(readme, heading);
             return new RepositoryIdentity(name, description ?? "An agentic assistant grounded in configured workspace content.");
         }
@@ -117,6 +92,10 @@ public sealed class RepositoryKnowledge
         .Where(Directory.Exists)
         .Order(StringComparer.OrdinalIgnoreCase)
         .ToList();
+
+    public List<A2A.AgentSkill> AdvertisedSkills(string agentId, Action<string> warn) =>
+        RepoYak.Api.AdvertisedSkills.Read(EnumerateRepositoryFiles().Where(path =>
+            Path.GetFileName(path).Equals("SKILL.md", StringComparison.OrdinalIgnoreCase)), agentId, warn);
 
     public string BuildContext(string question)
     {
@@ -391,5 +370,4 @@ public sealed class RepositoryKnowledge
     }
 
     private sealed record Document(string Path, string Content);
-    private sealed record AgentProfile(string? Name, string? Description);
 }

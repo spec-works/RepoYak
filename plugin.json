@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "repoyak",
-  "version": "0.2.0-preview.4",
-  "description": "RepoYak by Spec-Works: turn local Git repositories into A2A agents, discover them through AI Catalog, and delegate tracked work.",
+  "version": "0.2.0-preview.6",
+  "description": "RepoYak by Spec-Works: turn local folders into A2A agents with optional Git support, discover them through AI Catalog, and delegate tracked work.",
   "author": {
     "name": "Darrel Miller",
     "url": "https://github.com/darrelmiller"

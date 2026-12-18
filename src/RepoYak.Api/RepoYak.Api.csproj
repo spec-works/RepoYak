@@ -5,9 +5,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>repoyak</AssemblyName>
-    <Version>0.2.0-preview.4</Version>
+    <Version>0.2.0-preview.7</Version>
     <Product>RepoYak</Product>
-    <Description>RepoYak by Spec-Works turns local Git repositories into A2A agents with AI Catalog discovery.</Description>
+    <Description>RepoYak by Spec-Works turns local folders into A2A agents with AI Catalog discovery and optional Git support.</Description>
     <RepositoryUrl>https://github.com/spec-works/RepoYak</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -29,6 +29,9 @@
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
     <PackageReference Include="A2A.AspNetCore" Version="1.0.0-preview3" />
     <PackageReference Include="GitHub.Copilot.SDK" Version="1.0.28" />
+    <PackageReference Include="SpecWorks.AiCatalog" Version="0.8.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+    <PackageReference Include="YamlDotNet" Version="16.3.0" />
     <Content Include="..\..\skills\repoyak-cli\SKILL.md"
              Pack="false"
              Link="skills\repoyak-cli\SKILL.md"
@@ -45,5 +48,16 @@
              Pack="false"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
+
+  <Target Name="KeepRuntimeAssetsOutsideSingleFile" BeforeTargets="_ComputeFilesToBundle"
+          Condition="'$(PublishSingleFile)' == 'true'">
+    <!-- The SDK discovers and launches these assets from disk, not bundle extraction. -->
+    <ItemGroup>
+      <ResolvedFileToPublish Update="@(ResolvedFileToPublish)"
+                             Condition="$([System.String]::Copy('%(RelativePath)').Replace('\', '/').StartsWith('runtimes/'))">
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 
 </Project>

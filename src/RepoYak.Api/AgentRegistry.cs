@@ -1,6 +1,9 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using A2A;
+using SpecWorks.AiCatalog.Models;
+using SpecWorks.AiCatalog.Validation;
+using CatalogDocument = SpecWorks.AiCatalog.Models.AiCatalog;
 
 namespace RepoYak.Api;
 
@@ -22,10 +25,18 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
     private readonly int? _port;
     private volatile Dictionary<string, string[]> _catalogs = new(StringComparer.Ordinal);
     private bool _stopped;
+    private readonly bool? _persistentTasksOverride;
+    private readonly string? _sessionModeOverride;
+    private bool _persistentTasks = true;
+    private string _defaultSessionMode = "single";
+    private HistoryQueryPolicy _historyPolicy = new(TimeZoneInfo.Local.Id);
+    private readonly TaskHistoryHealth _historyHealth = new();
+    private string HistoryPath => Path.Combine(_stateDirectory, "history.db");
 
     public AgentRegistry(string? initialWorkspace, string stateDirectory, IEnumerable<string> allowedRoots,
         string baseUrl, Func<AgentRegistration, RepositoryKnowledge, IHostedAgentRuntime> factory,
-        ILoggerFactory loggerFactory, string? configPath = null, int? port = null)
+        ILoggerFactory loggerFactory, string? configPath = null, int? port = null,
+        bool? persistentTasks = null, string? defaultSessionMode = null)
     {
         _initialWorkspace = initialWorkspace is null ? null : NormalizePath(initialWorkspace);
         _stateDirectory = Path.GetFullPath(stateDirectory);
@@ -36,6 +47,8 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
         _logger = loggerFactory.CreateLogger<AgentRegistry>();
         _statePath = configPath is null ? Path.Combine(_stateDirectory, "agents.json") : Path.GetFullPath(configPath);
         _port = port;
+        _persistentTasksOverride = persistentTasks;
+        _sessionModeOverride = defaultSessionMode is null ? null : SessionModes.Validate(defaultSessionMode);
     }
 
     private string StatePath => _statePath;
@@ -60,6 +73,14 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
                 throw new InvalidOperationException("Agent registry state is invalid.");
             }
             _hostId = state.HostId;
+            _persistentTasks = _persistentTasksOverride ?? state.PersistentTasks;
+            _defaultSessionMode = SessionModes.Validate(_sessionModeOverride ?? state.DefaultSessionMode);
+            _historyPolicy = new HistoryQueryPolicy(state.HistoryTimeZone ?? TimeZoneInfo.Local.Id,
+                state.HistoryWorkdayCutoff);
+            if (_persistentTasks)
+            {
+                await SqliteTaskStore.InitializeAsync(HistoryPath, cancellationToken);
+            }
             _catalogs = state.Catalogs ?? new Dictionary<string, string[]>
             {
                 ["default"] = state.Agents.Select(a => a.Id).ToArray()
@@ -84,6 +105,10 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
                 {
                     PersonaNames.Validate(registration.Persona);
                 }
+                if (registration.SessionMode is not null)
+                {
+                    SessionModes.Validate(registration.SessionMode);
+                }
                 if (_agents.ContainsKey(registration.Id) || _agents.Values.Any(
                     a => a.Registration.WorkspacePath.Equals(NormalizePath(registration.WorkspacePath), PathComparison)))
                 {
@@ -104,7 +129,9 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
                 }
             }
             else if (state.Catalogs is null || !state.Catalogs.ContainsKey("default")
-                || (_port is not null && state.Port != _port))
+                || (_port is not null && state.Port != _port)
+                || state.PersistentTasks != _persistentTasks || state.DefaultSessionMode != _defaultSessionMode
+                || state.HistoryTimeZone is null)
             {
                 await SaveAsync(_agents.Values.Select(a => a.Registration), cancellationToken);
             }
@@ -126,7 +153,9 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
     private AgentRegistrationView View(HostedAgent agent) => new(
         agent.Registration.Id, agent.Registration.WorkspacePath, agent.Status, agent.Error,
         $"{_baseUrl}/agents/{agent.Registration.Id}/.well-known/agent-card.json", agent.Registration.Persona,
-        _catalogs.Where(c => c.Value.Contains(agent.Registration.Id)).Select(c => c.Key).Order().ToArray());
+        _catalogs.Where(c => c.Value.Contains(agent.Registration.Id)).Select(c => c.Key).Order().ToArray(),
+        agent.Registration.SessionMode ?? _defaultSessionMode,
+        _persistentTasks ? agent.Registration.SessionMode ?? _defaultSessionMode : "single");
 
     public AgentCard GetCard(string id) => RequireReady(id).Card
         ?? throw new InvalidOperationException("Ready agent has no card.");
@@ -136,6 +165,10 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
 
     private HostedAgent RequireReady(string id)
     {
+        if (_historyHealth.Failed)
+        {
+            throw new AgentRegistryException(503, "Task history is unavailable. Repair storage and restart the host.");
+        }
         if (!_agents.TryGetValue(id, out var agent))
         {
             throw new AgentRegistryException(404, $"Agent '{id}' is not registered.");
@@ -154,24 +187,29 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
             : throw new AgentRegistryException(404, $"Catalog '{name}' does not exist.");
     }
 
-    public object Catalog(string name = "default")
+    public CatalogDocument Catalog(string name = "default")
     {
         var members = RequireCatalog(name);
-        return new
+        var catalog = new CatalogDocument
         {
-            specVersion = "1.0",
-            host = new { identifier = $"urn:agentdock:host:{_hostId}", displayName = "RepoYak" },
-            entries = _agents.Values.Where(a => a.Status == "ready" && members.Contains(a.Registration.Id))
-                .OrderBy(a => a.Registration.Id).Select(a => new
+            SpecVersion = "1.0",
+            Host = new HostInfo { Identifier = $"urn:agentdock:host:{_hostId}", DisplayName = "RepoYak" },
+            Entries = _agents.Values.Where(a => a.Status == "ready" && members.Contains(a.Registration.Id))
+                .OrderBy(a => a.Registration.Id).Select(a => new CatalogEntry
                 {
-                    identifier = $"urn:agentdock:{_hostId}:agent:{a.Registration.Id}",
-                    displayName = a.Card!.Name,
-                    description = a.Card.Description,
-                    type = "application/a2a-agent-card+json",
-                    tags = new[] { a.Registration.Id, "agent", "knowledge", "skills", "tools" },
-                    url = View(a).CardUrl
-                }).ToArray()
+                    Identifier = $"urn:air:{_hostId}.localhost:{a.Registration.Id}",
+                    DisplayName = a.Card!.Name,
+                    Description = a.Card.Description,
+                    Type = "application/a2a-agent-card+json",
+                    Tags = [a.Registration.Id, "agent", "knowledge", "skills", "tools"],
+                    Url = View(a).CardUrl
+                }).ToList()
         };
+        if (!AiCatalogValidator.Validate(catalog, ConformanceLevel.Discoverable).IsValid)
+        {
+            throw new AgentRegistryException(500, "Generated AI Catalog failed structural validation.");
+        }
+        return catalog;
     }
 
     public async Task<AgentRegistrationView> AddAsync(RegisterAgentRequest request, CancellationToken cancellationToken)
@@ -181,14 +219,18 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
             throw new AgentRegistryException(400, "A repository path is required.");
         }
         var path = NormalizePath(request.WorkspacePath);
-        var id = request.Id is null ? AgentIds.FromWorkspace(path) : AgentIds.Validate(request.Id);
+        var id = request.Id is null ? AgentIds.FromWorkspace(path, request.Persona) : AgentIds.Validate(request.Id);
         var catalog = AgentIds.Validate(request.Catalog ?? "default");
         if (request.Persona is not null)
         {
             PersonaNames.Validate(request.Persona);
         }
+        if (request.SessionMode is not null)
+        {
+            SessionModes.Validate(request.SessionMode);
+        }
         ValidateWorkspace(path);
-        // Read the profile before reserving or persisting an invalid registration.
+        // Validate workspace descriptions before reserving or persisting a registration.
         var knowledge = new RepositoryKnowledge(path);
         _ = knowledge.Identity;
         await _changes.WaitAsync(cancellationToken);
@@ -198,7 +240,9 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
             if (_agents.TryGetValue(id, out var existing))
             {
                 if (request.Catalog is not null && existing.Registration.WorkspacePath.Equals(path, PathComparison)
-                    && (request.Persona is null || request.Persona == existing.Registration.Persona))
+                    && (request.Persona is null || request.Persona == existing.Registration.Persona)
+                    && (request.SessionMode is null
+                        || request.SessionMode == (existing.Registration.SessionMode ?? _defaultSessionMode)))
                 {
                     var memberships = WithMembership(catalog, id);
                     await SaveAsync(_agents.Values.Select(a => a.Registration), cancellationToken, memberships);
@@ -211,7 +255,8 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
             {
                 throw new AgentRegistryException(409, "This repository folder is already registered.");
             }
-            var registration = new AgentRegistration(id, path, request.Persona);
+            var registration = new AgentRegistration(id, path, request.Persona, request.SessionMode,
+                IdWasExplicit: request.Id is not null);
             var agent = await StartAgentAsync(registration, cancellationToken);
             var catalogs = WithMembership(catalog, id);
             try
@@ -292,15 +337,54 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
         IHostedAgentRuntime? runtime = null;
         try
         {
+            if (_historyHealth.Failed)
+            {
+                throw new InvalidOperationException("Task history is unavailable.");
+            }
             ValidateWorkspace(registration.WorkspacePath);
+            ITaskStore store = new InMemoryTaskStore();
+            if (_persistentTasks)
+            {
+                var owner = SqliteTaskStore.OwnerKey(_hostId, registration.Id, registration.WorkspacePath);
+                try
+                {
+                    await SqliteTaskStore.RegisterOwnerAsync(HistoryPath, owner, _hostId, registration, cancellationToken);
+                }
+                catch (Exception exception) when (exception is Microsoft.Data.Sqlite.SqliteException or IOException)
+                {
+                    _historyHealth.Fail();
+                    throw;
+                }
+                store = new SqliteTaskStore(HistoryPath, owner, _historyHealth);
+            }
+            if (!_persistentTasks && (registration.SessionMode ?? _defaultSessionMode) == "daily")
+            {
+                _logger.LogWarning("Agent {AgentId} requests daily sessions without persistent history; effective mode remains single.",
+                    registration.Id);
+            }
             var knowledge = new RepositoryKnowledge(registration.WorkspacePath);
-            var card = AgentCards.Create(_baseUrl, registration.Id, knowledge.Identity);
+            var identity = knowledge.Identity;
+            if (registration.IdWasExplicit)
+            {
+                identity = identity with { Name = registration.Id };
+            }
+            else if (registration.Persona is { } persona)
+            {
+                identity = identity with { Name = $"{persona}({identity.Name})" };
+            }
+            var advertisedSkills = knowledge.AdvertisedSkills(registration.Id,
+                warning => _logger.LogWarning("{AdvertisementWarning}", warning));
+            var card = AgentCards.Create(_baseUrl, registration.Id, identity, advertisedSkills);
             runtime = _factory(registration, knowledge);
+            if (runtime is CopilotAgentService copilot && store is SqliteTaskStore history)
+            {
+                copilot.AttachHistory(history, _historyPolicy, registration.SessionMode ?? _defaultSessionMode);
+            }
             await runtime.StartAsync(cancellationToken);
             agent.Runtime = runtime;
             agent.Card = card;
-            agent.Server = new A2AServer(new RepositoryAgentHandler(runtime,
-                _loggerFactory.CreateLogger<RepositoryAgentHandler>()), new InMemoryTaskStore(),
+            agent.Server = new InputAwareA2AServer(new RepositoryAgentHandler(runtime,
+                _loggerFactory.CreateLogger<RepositoryAgentHandler>(), recordRequests: _persistentTasks), store,
                 new ChannelEventNotifier(), _loggerFactory.CreateLogger<A2AServer>(),
                 new A2AServerOptions { SupportsStreaming = true });
             agent.Status = "ready";
@@ -354,7 +438,8 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
     private async Task SaveAsync(IEnumerable<AgentRegistration> registrations, CancellationToken cancellationToken,
         Dictionary<string, string[]>? catalogs = null)
     {
-        var state = new HostConfiguration(_hostId, registrations.OrderBy(a => a.Id).ToArray(), catalogs ?? _catalogs, _port);
+        var state = new HostConfiguration(_hostId, registrations.OrderBy(a => a.Id).ToArray(), catalogs ?? _catalogs, _port,
+            _persistentTasks, _defaultSessionMode, _historyPolicy.TimeZoneId, _historyPolicy.WorkdayCutoff);
         await File.WriteAllTextAsync(StatePath + ".tmp", JsonSerializer.Serialize(state, JsonOptions), cancellationToken);
         File.Move(StatePath + ".tmp", StatePath, overwrite: true);
     }
@@ -404,7 +489,7 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
         public string Status { get; set; } = "starting";
         public string? Error { get; set; }
         public AgentCard? Card { get; set; }
-        public A2AServer? Server { get; set; }
+        public InputAwareA2AServer? Server { get; set; }
         public IHostedAgentRuntime? Runtime { get; set; }
 
         public async ValueTask DisposeRuntimeAsync()

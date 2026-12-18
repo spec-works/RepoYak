@@ -84,6 +84,8 @@ jobs:
     needs: [pack, verify]
     runs-on: windows-latest
     environment: nuget
+    permissions:
+      id-token: write
     steps:
       - uses: actions/setup-dotnet@v4
         with:
@@ -92,14 +94,19 @@ jobs:
         with:
           name: nuget-tool
           path: artifacts/packages
+      - name: NuGet login (OIDC)
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: darrelmiller
       - name: Publish RID packages before the manifest
         shell: pwsh
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
           PACKAGE_VERSION: ${{ inputs.version }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:NUGET_API_KEY)) {
-            throw 'Configure NUGET_API_KEY in the protected nuget environment.'
+            throw 'NuGet OIDC login did not produce a temporary API key.'
           }
           foreach ($id in @('SpecWorks.RepoYak.Cli.win-x64', 'SpecWorks.RepoYak.Cli.win-arm64',
               'SpecWorks.RepoYak.Cli.osx-x64', 'SpecWorks.RepoYak.Cli.osx-arm64', 'SpecWorks.RepoYak.Cli')) {

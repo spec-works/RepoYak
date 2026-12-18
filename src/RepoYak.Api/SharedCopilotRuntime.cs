@@ -1,8 +1,10 @@
 using GitHub.Copilot;
+using System.Runtime.InteropServices;
 
 namespace RepoYak.Api;
 
-public sealed class SharedCopilotRuntime(ILogger<SharedCopilotRuntime> logger) : IAsyncDisposable
+public sealed class SharedCopilotRuntime(ILogger<SharedCopilotRuntime> logger,
+    Func<CopilotClient>? clientFactory = null) : IAsyncDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private CopilotClient? _client;
@@ -18,7 +20,7 @@ public sealed class SharedCopilotRuntime(ILogger<SharedCopilotRuntime> logger) :
             {
                 return _client;
             }
-            var client = new CopilotClient();
+            var client = clientFactory?.Invoke() ?? CreateClient();
             try
             {
                 await client.StartAsync();
@@ -37,6 +39,27 @@ public sealed class SharedCopilotRuntime(ILogger<SharedCopilotRuntime> logger) :
         {
             _gate.Release();
         }
+    }
+
+    private CopilotClient CreateClient()
+    {
+        var options = new CopilotClientOptions();
+        var transport = Environment.GetEnvironmentVariable("COPILOT_SDK_DEFAULT_CONNECTION");
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("COPILOT_CLI_PATH"))
+            && (string.IsNullOrEmpty(transport) || transport.Equals("stdio", StringComparison.OrdinalIgnoreCase)))
+        {
+            var relativePath = Path.Combine("runtimes", RuntimeInformation.RuntimeIdentifier,
+                "native", OperatingSystem.IsWindows() ? "copilot.exe" : "copilot");
+            // Full-content single-file extraction also relocates AppContext.BaseDirectory.
+            var runtime = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory, relativePath);
+            if (!File.Exists(runtime)) runtime = Path.Combine(AppContext.BaseDirectory, relativePath);
+            if (File.Exists(runtime))
+            {
+                logger.LogInformation("Using bundled Copilot runtime {RuntimePath}", runtime);
+                options.Connection = RuntimeConnection.ForStdio(path: runtime);
+            }
+        }
+        return new CopilotClient(options);
     }
 
     public async ValueTask DisposeAsync()

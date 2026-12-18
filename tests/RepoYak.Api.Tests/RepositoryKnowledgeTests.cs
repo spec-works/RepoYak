@@ -6,7 +6,7 @@ public sealed class RepositoryKnowledgeTests : IDisposable
 
     public RepositoryKnowledgeTests()
     {
-        Directory.CreateDirectory(Path.Combine(_root, ".git"));
+        Directory.CreateDirectory(_root);
     }
 
     [Fact]
@@ -54,56 +54,82 @@ public sealed class RepositoryKnowledgeTests : IDisposable
         Assert.Contains("current migration milestone", context);
     }
 
-    [Fact]
-    public void Identity_UsesReadmeHeadingAndOpeningDescription()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Identity_UsesFolderNameAndReadmeDescription(bool trailingSeparator)
     {
-        CreateFile(
-            "README.md",
+        var workspace = Directory.CreateDirectory(Path.Combine(_root, "Acme Workspace")).FullName;
+        File.WriteAllText(
+            Path.Combine(workspace, "README.md"),
             "# Acme API\n\nA small API for managing useful things.\n\n## Details\nMore information.\n");
 
-        var identity = new RepositoryKnowledge(_root).Identity;
+        var identity = new RepositoryKnowledge(
+            trailingSeparator ? workspace + Path.DirectorySeparatorChar : workspace).Identity;
 
-        Assert.Equal("Acme API", identity.Name);
+        Assert.Equal("Acme Workspace", identity.Name);
         Assert.Equal("A small API for managing useful things.", identity.Description);
     }
 
     [Fact]
-    public void Identity_FallsBackToGenericAgentNameWhenReadmeIsMissing()
+    public void Identity_UsesFolderNameWithoutCreatingWorkspaceFilesWhenReadmeIsMissing()
     {
         var identity = new RepositoryKnowledge(_root).Identity;
 
-        Assert.Equal("Agent", identity.Name);
+        Assert.Equal(Path.GetFileName(_root), identity.Name);
         Assert.Equal("An agentic assistant grounded in configured workspace content.", identity.Description);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_root));
     }
 
-    [Fact]
-    public void Identity_PrefersAgentProfileOverReadme()
+    [Theory]
+    [InlineData("""{"name":"Configured Agent","description":"Uses curated portfolio knowledge."}""")]
+    [InlineData("invalid JSON")]
+    public void Identity_IgnoresLegacyAgentProfile(string profile)
     {
         CreateFile("README.md", "# README Name\n\nREADME description.\n");
         CreateFile(
             ".agent/agent-profile.json",
-            """{"name":"Configured Agent","description":"Uses curated portfolio knowledge."}""");
+            profile);
 
         var identity = new RepositoryKnowledge(_root).Identity;
 
-        Assert.Equal("Configured Agent", identity.Name);
-        Assert.Equal("Uses curated portfolio knowledge.", identity.Description);
+        Assert.Equal(Path.GetFileName(_root), identity.Name);
+        Assert.Equal("README description.", identity.Description);
     }
 
     [Fact]
-    public void Constructor_RejectsDirectoriesThatAreNotGitRepositories()
+    public void PlainFoldersSupportKnowledgeWithoutGitMetadata()
     {
-        var nonRepository = Path.Combine(Path.GetTempPath(), $"not-a-repository-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(nonRepository);
+        CreateFile("README.md", "# IANA workspace\n\nMedia type registration reviews.\n");
+        var repository = new RepositoryKnowledge(_root);
 
-        try
-        {
-            Assert.Throws<InvalidOperationException>(() => new RepositoryKnowledge(nonRepository));
-        }
-        finally
-        {
-            Directory.Delete(nonRepository, recursive: true);
-        }
+        Assert.False(repository.IsGitRepository);
+        Assert.Equal(Path.GetFileName(_root), repository.Identity.Name);
+        Assert.Contains("Media type registration reviews.", repository.BuildContext("registration"));
+    }
+
+    [Fact]
+    public void GitSupportTracksMetadataAddedAndRemovedAfterRegistration()
+    {
+        var repository = new RepositoryKnowledge(_root);
+        var gitPath = Path.Combine(_root, ".git");
+        Assert.False(repository.IsGitRepository);
+
+        Directory.CreateDirectory(gitPath);
+        Assert.True(repository.IsGitRepository);
+        Directory.Delete(gitPath);
+        Assert.False(repository.IsGitRepository);
+
+        File.WriteAllText(gitPath, "gitdir: elsewhere");
+        Assert.True(repository.IsGitRepository);
+        File.Delete(gitPath);
+        Assert.False(repository.IsGitRepository);
+    }
+
+    [Fact]
+    public void ConstructorStillRejectsMissingFolders()
+    {
+        Assert.Throws<DirectoryNotFoundException>(() => new RepositoryKnowledge(Path.Combine(_root, "missing")));
     }
 
     public void Dispose()
