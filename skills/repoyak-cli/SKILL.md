@@ -343,7 +343,7 @@ local endpoint. Never disable transport security for a remote service to force a
 ```powershell
 $agent = "http://127.0.0.1:5080/agents/portfolio"
 a2a card get $agent
-$reply = a2a send -a $agent --transport rest --context-id "caller-topic" -o json `
+$reply = a2a send -a $agent --transport rest -o json `
   "Summarize current project priorities and cite workspace evidence." | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0) { throw "The A2A request failed." }
 $taskId = $reply.task.id
@@ -353,7 +353,7 @@ Work returns a **Task**: ID in **`task.id`**, state in `task.status.state`, and 
 `task.artifacts[].parts[].text`. Do not look for `message.taskId` or treat every response as a
 plain Message. Verify the task state before claiming success; an ID alone is not completion.
 
-Retain the task ID, caller context ID, and agent/card URL together. Use the **same agent URL**:
+Retain the task ID and agent/card URL together. Use the **same agent URL**:
 
 ```powershell
 a2a task get -a $agent --transport rest $taskId -o json
@@ -365,7 +365,7 @@ For long work, `a2a send --async` returns identifiers without waiting; fetch the
 Use installed help for polling flags. **Prefer streaming for interactive work**:
 
 ```powershell
-a2a send -a $agent --transport rest --stream --context-id "caller-topic" -o jsonl `
+a2a send -a $agent --transport rest --stream -o jsonl `
   "Review the workspace documents and report progress."
 ```
 
@@ -385,8 +385,10 @@ a2a send -a $agent --transport rest --stream --timeout 5m --task-id $taskId "Her
 ```
 
 A revision after completion is a **new task**, optionally in the same caller context. Do not reuse
-a terminal task ID. Input replies resume the original turn and may produce another input request.
-Do not start a new task to answer a pending question.
+a terminal task ID. Omit context IDs for routine requests and let the server generate them. Use an
+explicit `--context-id` only when the caller intentionally needs to group new tasks or continue a
+protocol flow in an existing context. Input replies resume the original turn by task ID and may
+produce another input request; do not start a new task to answer a pending question.
 
 The input status message contains question text and a JSON data part with `requestId`, `kind`,
 `choices`, `allowFreeform`, `requestedSchema`, and `url`. Use the choices when freeform is disabled.
