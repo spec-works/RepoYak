@@ -17,6 +17,9 @@ public sealed class AgentAdmin(AgentRegistry registry, string pipeName, ILogger<
           repoyak add <repository-path> [--id <friendly-id>] [--persona <custom-agent-name>] [--catalog <name>] [--session-mode <single|daily>]
           repoyak remove <friendly-id> [--catalog <name>]
           repoyak list [--catalog <name>]
+          repoyak secret set <secret://reference> [--stdin]
+          repoyak secret list
+          repoyak secret delete <secret://reference>
         All commands accept --config <json-path> and --port <port>.
         Catalogs are served at /catalogs/{name}; /catalog is the default catalog.
         Agents are shared at /agents/{id}. Remove with --catalog changes only membership.
@@ -27,6 +30,8 @@ public sealed class AgentAdmin(AgentRegistry registry, string pipeName, ILogger<
         Tasks persist by default in <host-state>\history.db. --no-persistent-tasks saves an opt-out in host config.
         Session mode defaults to single. Daily uses between-task rotation and memory synthesis with persistent history.
         'serve' and a single repository-path argument remain foreground host aliases.
+        Secret values are managed locally through the operating system's current-user credential store
+        and are never exposed through A2A or the host's management pipe.
         """;
 
     public static string PipeName(int port, string? configPath = null)

@@ -113,6 +113,32 @@ are separate from building locally.
 - A GitHub Copilot subscription and a Copilot SDK runtime authenticated for your account
 - The `a2a` CLI for A2A discovery and smoke tests
 
+### Local secrets
+
+Do not put credentials in a workspace, `agents.json`, `history.db`, prompts, or process command-line
+arguments. RepoYak's `secret` commands provide opaque `secret://namespace/name` references and never
+offer a command that prints a value:
+
+```powershell
+repoyak secret set secret://mcp/github/token
+repoyak secret set secret://mcp/github/token --stdin
+repoyak secret list
+repoyak secret delete secret://mcp/github/token
+```
+
+Interactive `set` hides input. With `--stdin`, RepoYak reads the value from standard input and
+removes one final line ending. Persistent values use the current user's Windows Credential Manager
+or macOS Keychain. A development or deployment environment may instead provide a read-only variable
+such as `REPOYAK_SECRET_MCP_GITHUB_TOKEN`; punctuation is escaped to keep environment names
+unambiguous. The secure store is checked before the environment, and `set` and `delete` always target
+the secure store. Linux currently has no persistent provider.
+
+This is host-only infrastructure: the commands do not use the management pipe or an HTTP endpoint,
+`list` returns references rather than values, and no agent tool can read the store. No automatic
+injection into MCP servers or agent processes is implemented yet. Resolve values only at a trusted
+host/tool boundary and redact them before logging or archiving output. See the
+[host contract](docs/host-contract.md#host-local-secret-store) for the security boundary and limits.
+
 The application binds only to `127.0.0.1`. Its A2A endpoint is unauthenticated. Tool permission
 requests are approved automatically so the headless agent can edit repository files and run local
 commands as the service account. Any local process that can reach the endpoint can therefore make

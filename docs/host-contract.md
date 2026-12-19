@@ -205,6 +205,47 @@ Capture is bounded to 128 steps, 256 tool calls, 4,096 characters per public mes
 reports missing completion events or a non-completed task. `extra.task_outcome` distinguishes
 `completed`, `failed` and `canceled`. No existing history is reconstructed or silently exported.
 
+### Host-local secret store
+
+RepoYak keeps durable user secrets outside its workspace and host-state directories. The
+`repoyak secret` commands run directly in the invoking process; they do not traverse A2A, the host
+management pipe, or an HTTP endpoint. The management interface is therefore not a secret-reading
+capability. The provider API and commands are available to host code, but no agent-visible tool
+currently resolves a value.
+
+References use the canonical form `secret://host/path`. The host and path segments may contain
+lowercase ASCII letters and digits; path segments may additionally contain `.`, `_`, `~`, and `-`.
+Empty path segments, query strings, fragments, user information, ports, percent encoding, and path
+normalization are rejected. References identify values; they are not paths into the OS store and
+must not contain secret material.
+
+`secret set` accepts masked terminal input, or standard input with `--stdin`. It stores only a
+nonempty value of at most 1,000,000 characters and removes one terminal CRLF or LF when reading
+standard input. `secret list` emits reference names only, while `secret delete` reports only the
+reference and presence result. There is deliberately no get or export command. Submitted values are
+redacted from command error messages, and secret values must not be supplied as command-line
+arguments.
+
+On Windows, each reference is a generic credential named `RepoYak.Secret:<reference>` in the
+current user's Credential Manager. On macOS, each reference is a generic-password account under
+the `RepoYak Secret Store` service in the current user's Keychain; a separate Keychain record stores
+only the reference index needed to implement `list`. Environment lookup is a read-only development
+fallback. `REPOYAK_SECRET_` is followed by the upper-cased reference without its scheme; `/`
+separates name components and punctuation is represented by distinct escaped tokens. The secure
+provider is consulted before environment fallback. `set` and `delete` always target the OS-backed
+provider, so an environment value cannot shadow mutation feedback or be removed through RepoYak.
+Persistent secrets are unsupported on Linux and commands fail rather than falling back to
+workspace storage.
+
+OS stores apply their own encryption, locking, access-control, and backup behavior. RepoYak stores
+no second plaintext copy, and the SDK's MCP OAuth tokens remain separately in memory. This
+infrastructure does not yet inject stored values into MCP processes, Copilot sessions, agent
+environment blocks, or tools. A future integration must resolve a reference immediately inside the
+trusted host boundary, limit the receiving capability and lifetime, and sanitize stdout, stderr,
+exceptions, task history, ATIF output, and snapshots before values can be model-visible or archived.
+`history.db` is not encrypted; not placing secrets there or in workspaces is a required operator
+control rather than a redaction guarantee.
+
 ### Local MCP authentication
 
 RepoYak currently implements the **local personal-agent** deployment profile: a trusted local
