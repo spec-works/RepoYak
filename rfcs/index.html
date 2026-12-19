@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RepoYak RFC Registry</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #fff;
+      --fg: #202124;
+      --muted: #5f6368;
+      --rule: #b8bec6;
+      --accent: #0b5fb8;
+      --accent-soft: #e8f2ff;
+      --accent-deep: #084b92;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #15171a;
+        --fg: #e8eaed;
+        --muted: #bdc1c6;
+        --rule: #59636e;
+        --accent: #74aef8;
+        --accent-soft: #142b46;
+        --accent-deep: #a7ccff;
+      }
+    }
+    body {
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 2rem 1.25rem 4rem;
+      background: var(--bg);
+      color: var(--fg);
+      font: 16px/1.55 Georgia, "Times New Roman", serif;
+    }
+    h1, h2 { color: var(--accent-deep); font-family: Arial, sans-serif; }
+    h1 { border-bottom: 3px double var(--accent); padding-bottom: .7rem; }
+    article {
+      border: 1px solid var(--rule);
+      border-left: 5px solid var(--accent);
+      border-radius: 4px;
+      margin: 1.4rem 0;
+      padding: 1rem 1.2rem;
+    }
+    article h2 { margin: 0 0 .4rem; font-size: 1.2rem; }
+    dl { display: grid; grid-template-columns: 8rem 1fr; gap: .2rem .8rem; }
+    dt { color: var(--muted); font-family: Arial, sans-serif; font-weight: 600; }
+    dd { margin: 0; }
+    a { color: var(--accent); }
+    code { background: var(--accent-soft); color: var(--accent-deep); padding: .08rem .25rem; }
+    .status {
+      display: inline-block;
+      background: var(--accent-soft);
+      color: var(--accent-deep);
+      padding: .15rem .45rem;
+      border-radius: 3px;
+      font: 700 .85rem Arial, sans-serif;
+    }
+    @media print { body { max-width: none; padding: 0; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>RepoYak RFC Registry</h1>
+    <p>This page is the authoritative mutable lifecycle registry for RepoYak RFCs.
+      Published RFC documents are immutable; supersession and errata are recorded here.</p>
+
+    <article id="draft-secret-management" itemscope itemtype="https://schema.org/TechArticle">
+      <h2 itemprop="name">Draft: RepoYak Secret Management</h2>
+      <meta itemprop="identifier" content="draft-secret-management">
+      <meta itemprop="version" content="draft">
+      <dl>
+        <dt>Document</dt>
+        <dd><a itemprop="url" href="drafts/secret-management.html">Read the draft</a></dd>
+        <dt>Status</dt>
+        <dd><span class="status" itemprop="creativeWorkStatus">Draft</span></dd>
+        <dt>Author</dt>
+        <dd itemprop="author" itemscope itemtype="https://schema.org/Person">
+          <span itemprop="name">Darrel Miller</span>
+        </dd>
+        <dt>Replaces</dt>
+        <dd>None</dd>
+        <dt>Errata</dt>
+        <dd>None</dd>
+        <dt>Checksum</dt>
+        <dd>Assigned at publication</dd>
+      </dl>
+      <p><small>Publication is recorded here by changing the entry to
+        <code>Published</code>, linking the immutable document, and adding its SHA-256
+        checksum. Later supersession and errata are recorded only in this registry.</small></p>
+    </article>
+
+    <article id="rfc-0001" itemscope itemtype="https://schema.org/TechArticle">
+      <h2 itemprop="name">RFC-0001: RepoYak A2A Agent Host</h2>
+      <meta itemprop="identifier" content="RFC-0001">
+      <meta itemprop="version" content="published">
+      <meta itemprop="datePublished" content="2026-12-19">
+      <meta itemprop="checksum" content="2c96eeed3fe7a8cd44084fd5c6dd9e0f18d8e08069d789e00ecd33551563a75a">
+      <dl>
+        <dt>Document</dt>
+        <dd><a itemprop="url" href="published/rfc-0001.html">Read the published RFC</a></dd>
+        <dt>Status</dt>
+        <dd><span class="status" itemprop="creativeWorkStatus">Published</span></dd>
+        <dt>Author</dt>
+        <dd itemprop="author" itemscope itemtype="https://schema.org/Person">
+          <span itemprop="name">Darrel Miller</span>
+        </dd>
+        <dt>Replaces</dt>
+        <dd>None</dd>
+        <dt>Errata</dt>
+        <dd>None</dd>
+        <dt>Checksum</dt>
+        <dd><code>893765595752f88fd9b586988abfc262d65f89d98f0843071914fc1f7d2aadc7</code></dd>
+      </dl>
+    </article>
+
+    <article id="draft-authenticated-a2a" itemscope itemtype="https://schema.org/TechArticle">
+      <h2 itemprop="name">Draft: Authenticated A2A Agents with RepoYak</h2>
+      <meta itemprop="identifier" content="draft-authenticated-a2a">
+      <meta itemprop="version" content="draft">
+      <dl>
+        <dt>Document</dt>
+        <dd><a itemprop="url" href="drafts/authenticated-a2a.html">Read the draft</a></dd>
+        <dt>Status</dt>
+        <dd><span class="status" itemprop="creativeWorkStatus">Draft</span></dd>
+        <dt>Author</dt>
+        <dd itemprop="author" itemscope itemtype="https://schema.org/Person">
+          <span itemprop="name">Darrel Miller</span>
+        </dd>
+        <dt>Depends on</dt>
+        <dd>
+          <a href="#draft-secret-management" rel="dependency">RepoYak Secret Management draft</a>
+          ·           <a href="#rfc-0001" rel="dependency">RFC-0001</a>
+        </dd>
+        <dt>Replaces</dt>
+        <dd>None</dd>
+        <dt>Errata</dt>
+        <dd>None</dd>
+        <dt>Checksum</dt>
+        <dd>Assigned at publication</dd>
+      </dl>
+    </article>
+  </main>
+</body>
+</html>

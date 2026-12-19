@@ -478,6 +478,12 @@ The server binds to loopback. A2A is unauthenticated and editing/command permiss
 approved under the host account. Agent/session separation is not an OS sandbox. All callers of
 one agent share its history. Use only trusted local callers and workspaces.
 
+Agent cards and catalogs honor `X-Forwarded-Host` and `X-Forwarded-Proto` from a single loopback
+proxy so a local TLS terminator can advertise its public origin. RepoYak trusts only IPv4 or IPv6
+loopback as the forwarding peer; it does not trust arbitrary network clients or forwarded headers.
+This changes advertised URLs only. The host still binds to loopback, and forwarded headers do not
+authenticate callers or authorize access.
+
 Optional allowed roots restrict registration. Paths through junctions/symlinks are rejected.
 An existing local folder is sufficient for registration. A `.git` file or directory at its root
 enables Git support; folders without Git metadata remain supported.

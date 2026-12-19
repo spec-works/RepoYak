@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Authenticated A2A Agents with RepoYak</title>
+  <link rel="version-history" href="../index.html#draft-authenticated-a2a">
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #fff; --fg: #202124; --muted: #5f6368; --rule: #b8bec6;
+      --code: #edf5ff; --accent: #0b5fb8; --soft: #e8f2ff; --deep: #084b92;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #15171a; --fg: #e8eaed; --muted: #bdc1c6; --rule: #59636e;
+        --code: #14263a; --accent: #74aef8; --soft: #142b46; --deep: #a7ccff;
+      }
+    }
+    body {
+      max-width: 860px; margin: 0 auto; padding: 2.25rem 1.25rem 5rem;
+      background: var(--bg); color: var(--fg);
+      font: 16px/1.55 Georgia, "Times New Roman", serif;
+    }
+    header.document-header { border-bottom: 3px double var(--accent); padding-bottom: 1rem; }
+    .rfc-title {
+      display: grid; grid-template-columns: 1fr auto; gap: .35rem 1rem;
+      font: .9rem Arial, sans-serif;
+    }
+    .series { color: var(--deep); font-weight: 700; }
+    h1 { color: var(--deep); font: 1.8rem/1.2 Arial, sans-serif; margin: 1.4rem 0 .4rem; text-align: center; }
+    .subtitle { color: var(--muted); font-style: italic; text-align: center; }
+    h2, h3 { font-family: Arial, sans-serif; line-height: 1.3; }
+    h2 { border-top: 2px solid var(--accent); padding-top: .9rem; margin-top: 2.4rem; font-size: 1.35rem; }
+    h3 { color: var(--deep); margin-top: 1.8rem; font-size: 1.1rem; }
+    a { color: var(--accent); }
+    nav, .note {
+      border: 1px solid var(--accent); border-left-width: 5px;
+      background: var(--soft); margin: 1.5rem 0; padding: 1rem 1.25rem;
+    }
+    nav h2 { border: 0; margin: 0 0 .5rem; padding: 0; font-size: 1.1rem; }
+    nav ol { margin: 0; padding-left: 1.6rem; }
+    code, pre { font-family: "Courier New", monospace; font-size: .9em; }
+    code { background: var(--code); color: var(--deep); padding: .08rem .22rem; }
+    pre {
+      white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--accent);
+      border-left-width: 4px; background: var(--code); padding: .85rem 1rem;
+    }
+    .normative { color: var(--deep); font-weight: 700; }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: .94rem; }
+    th, td { border: 1px solid var(--rule); padding: .45rem .6rem; text-align: left; vertical-align: top; }
+    th { background: var(--soft); color: var(--deep); font-family: Arial, sans-serif; }
+    footer { border-top: 1px solid var(--rule); margin-top: 3rem; padding-top: 1rem; color: var(--muted); }
+    @media print { body { max-width: none; padding: 0; } }
+  </style>
+</head>
+<body>
+  <header class="document-header">
+    <div class="rfc-title">
+      <span class="series">RepoYak specification draft</span><span>D. Miller</span>
+      <span>Category: Standards Track</span><span>19 December 2026</span>
+      <span>Work in Progress</span><span>Depends on RFC-0001 and the secret-management draft</span>
+    </div>
+    <h1>Authenticated A2A Agents with RepoYak</h1>
+    <p class="subtitle">Caller identity, authorization, and credential delegation for hosted agents</p>
+  </header>
+
+  <main itemscope itemtype="https://schema.org/TechArticle">
+    <meta itemprop="identifier" content="draft-authenticated-a2a">
+    <meta itemprop="version" content="draft">
+    <link itemprop="isBasedOn" href="secret-management.html">
+    <link itemprop="isBasedOn" href="../published/rfc-0001.html">
+
+    <section id="abstract">
+      <h2>Abstract</h2>
+      <p>This document specifies an opt-in authenticated deployment profile for RepoYak.
+        It adds a caller identity and authorization layer in front of the A2A endpoints
+        defined by RFC-0001, the RepoYak A2A Agent Host, while using the secret-reference
+        and host-only credential delivery model defined by the Secret Management draft.
+        An authenticated deployment can distinguish
+        callers, authorize agent operations, scope task visibility, and obtain downstream
+        delegated credentials without placing tokens or private keys in prompts, workspace
+        files, or task history. The local unauthenticated profile remains valid unless
+        authentication is explicitly enabled.</p>
+    </section>
+
+    <section id="dependencies">
+      <h2>Dependencies and Status</h2>
+      <p>This RFC depends normatively on:</p>
+      <ul>
+        <li><a href="../published/rfc-0001.html">RFC-0001, RepoYak A2A Agent Host</a>, for the
+          host, registry, A2A endpoint, runtime, task, and session model.</li>
+        <li><a href="secret-management.html">RepoYak Secret Management draft</a>, for
+          verifier/signing material references, consumer bindings, resolution, and
+          redaction.</li>
+      </ul>
+      <p>This draft <span class="normative">MUST NOT</span> be considered implementable
+        independently of both dependencies. If either dependency is superseded, this
+        document's status and any references to affected sections require review.</p>
+      <p>This is not an IETF publication and does not represent IETF consensus.</p>
+    </section>
+
+    <nav aria-label="Table of contents">
+      <h2>Table of Contents</h2>
+      <ol>
+        <li><a href="#introduction">Introduction</a></li>
+        <li><a href="#conventions">Conventions and Terminology</a></li>
+        <li><a href="#profiles">Deployment and Compatibility Profiles</a></li>
+        <li><a href="#architecture">Authentication Architecture</a></li>
+        <li><a href="#identity">Caller Authentication</a></li>
+        <li><a href="#authorization">Agent Authorization</a></li>
+        <li><a href="#task-scope">Task and History Scope</a></li>
+        <li><a href="#downstream">Delegated and Service Credentials</a></li>
+        <li><a href="#discovery">Authenticated Discovery and Agent Cards</a></li>
+        <li><a href="#proxy">Reverse Proxy and Forwarded Identity</a></li>
+        <li><a href="#audit">Audit and Redaction</a></li>
+        <li><a href="#lifecycle">Credential and Policy Lifecycle</a></li>
+        <li><a href="#errors">Error Behavior</a></li>
+        <li><a href="#security">Security Considerations</a></li>
+        <li><a href="#privacy">Privacy Considerations</a></li>
+        <li><a href="#operations">Operational Considerations</a></li>
+        <li><a href="#iana">IANA Considerations</a></li>
+        <li><a href="#conformance">Conformance</a></li>
+        <li><a href="#references">References</a></li>
+      </ol>
+    </nav>
+
+    <section id="introduction">
+      <h2>1. Introduction</h2>
+      <p>RFC-0001 defines a local trusted-caller profile in which loopback reachability
+        stands in for authorization. That profile is not sufficient when an agent is
+        published through a proxy, shared among multiple principals, or allowed to call
+        services on behalf of a caller.</p>
+      <p>Authentication alone is not enough. The host must also decide which operations
+        an authenticated principal may perform on which agent, which task records it may
+        inspect, and which credentials may be issued or resolved for its work. This RFC
+        separates caller authentication, agent authorization, task visibility, and
+        downstream credential use.</p>
+    </section>
+
+    <section id="conventions">
+      <h2>2. Conventions and Terminology</h2>
+      <h3>2.1. Requirement Levels</h3>
+      <p>The terms <span class="normative">MUST</span>, <span class="normative">MUST NOT</span>,
+        <span class="normative">SHOULD</span>, <span class="normative">SHOULD NOT</span>, and
+        <span class="normative">MAY</span> are interpreted as described by BCP 14
+        [RFC2119] [RFC8174].</p>
+
+      <h3>2.2. Terms</h3>
+      <dl>
+        <dt>Caller</dt><dd>The principal sending an A2A request to RepoYak.</dd>
+        <dt>Subject</dt><dd>The stable, scheme-specific identifier proved by an
+          authentication result.</dd>
+        <dt>Identity provider (IdP)</dt><dd>The trusted system that authenticates a caller
+          or issues credentials recognized by RepoYak.</dd>
+        <dt>Authentication profile</dt><dd>Host configuration describing how a request
+          credential is validated.</dd>
+        <dt>Authorization policy</dt><dd>Host-owned rules mapping a caller identity to
+          agent operations, scopes, and task visibility.</dd>
+        <dt>Delegated credential</dt><dd>A short-lived credential for a downstream
+          resource, issued for the caller or caller-agent interaction.</dd>
+        <dt>Service credential</dt><dd>A credential representing RepoYak or an agent to
+          a downstream service, rather than a caller.</dd>
+        <dt>Authentication context</dt><dd>The sanitized, request-scoped identity and
+          authorization data attached to task execution.</dd>
+      </dl>
+    </section>
+
+    <section id="profiles">
+      <h2>3. Deployment and Compatibility Profiles</h2>
+      <h3>3.1. Local Trusted Profile</h3>
+      <p>RFC-0001's local profile remains valid. A host binding only to
+        loopback and using no authentication profile treats reachable callers as
+        trusted. It <span class="normative">MUST NOT</span> claim that requests are
+        authenticated.</p>
+
+      <h3>3.2. Authenticated Profile</h3>
+      <p>An authenticated profile is enabled explicitly by host configuration. It
+        <span class="normative">MUST</span> require successful request authentication
+        before any A2A task operation and before task history is returned. Management
+        pipe access remains controlled by the local OS-user profile and is not an
+        alternate A2A authentication mechanism.</p>
+
+      <h3>3.3. Public Exposure Gate</h3>
+      <p>RepoYak <span class="normative">MUST NOT</span> permit a non-loopback listener
+        unless an authenticated profile is active and TLS is terminated or provided at
+        the serving boundary. Forwarding headers alone never activate authentication.</p>
+    </section>
+
+    <section id="architecture">
+      <h2>4. Authentication Architecture</h2>
+      <pre>A2A caller
+    │ access credential
+    ▼
+TLS terminator / trusted loopback proxy
+    │ sanitized identity headers or bearer credential
+    ▼
+RepoYak authentication middleware
+    ├── validate credential and audience
+    ├── establish caller authentication context
+    ├── evaluate agent authorization policy
+    └── bind caller to task/history visibility
+          │
+          ▼
+RFC-0001 A2A agent handler
+    └── secret-management draft resolver for approved downstream use</pre>
+      <p>Authentication and authorization are host concerns. They
+        <span class="normative">MUST</span> occur before an agent card, task operation,
+        stream, or history response reveals protected information. A model
+        <span class="normative">MUST NOT</span> be the enforcement point for caller
+        identity.</p>
+
+      <p>Authentication material used by RepoYak is resolved through the Secret Management draft. The host
+        stores only verifier configuration and opaque references, never a plaintext token
+        signing or validation secret in host state.</p>
+    </section>
+
+    <section id="identity">
+      <h2>5. Caller Authentication</h2>
+      <h3>5.1. Supported Credential Forms</h3>
+      <table>
+        <thead><tr><th>Credential form</th><th>Minimum validation</th><th>Use case</th></tr></thead>
+        <tbody>
+          <tr><td>OAuth 2.0 access token / OpenID Connect token</td><td>Signature or introspection, issuer, audience, expiry, not-before, and configured scopes.</td><td>Human or delegated-agent callers.</td></tr>
+          <tr><td>mTLS client certificate</td><td>Trusted chain, validity, revocation policy, subject mapping, and client-auth purpose.</td><td>Service-to-service callers and controlled proxies.</td></tr>
+          <tr><td>API bearer credential</td><td>Exact verifier match, expiry if present, audience/agent binding, and revocation state.</td><td>Small closed systems; use only when an OAuth or mTLS profile is unavailable.</td></tr>
+          <tr><td>Trusted proxy assertion</td><td>Authenticated proxy connection, allowlisted proxy identity, anti-spoof header policy, and explicit subject format.</td><td>Proxy-managed external identity.</td></tr>
+        </tbody>
+      </table>
+      <p>An implementation <span class="normative">MAY</span> support a subset of these
+        forms. It <span class="normative">MUST NOT</span> accept a credential merely
+        because a forwarded header or agent card names an authentication scheme.</p>
+
+      <h3>5.2. Token Validation</h3>
+      <p>A token profile <span class="normative">MUST</span> define trusted issuers,
+        accepted audience values, allowed algorithms, required claims, maximum clock
+        skew, and credential lifetime policy. Algorithm choice and issuer
+        <span class="normative">MUST NOT</span> be inferred from untrusted token
+        contents.</p>
+      <p>Verification keys may be public, but private signing keys, introspection
+        credentials, and API token verifiers that require secrecy
+        <span class="normative">MUST</span> be referenced and resolved under the Secret Management draft.</p>
+
+      <h3>5.3. Authentication Result</h3>
+      <p>A successful result creates a request-scoped context containing:</p>
+      <pre>{
+  "subject": "user:1234",
+  "issuer": "issuer-id",
+  "authenticationMethod": "oauth-access-token",
+  "scopes": ["a2a:invoke"],
+  "expiresAt": "2026-12-19T17:00:00Z"
+}</pre>
+      <p>Raw tokens, authorization headers, client certificates, and private keys
+        <span class="normative">MUST NOT</span> be placed in the authentication context,
+        model prompt, task, or history.</p>
+    </section>
+
+    <section id="authorization">
+      <h2>6. Agent Authorization</h2>
+      <h3>6.1. Operations</h3>
+      <p>Authorization policy distinguishes at least these operations:</p>
+      <ul>
+        <li><code>discover</code> — read card or catalog metadata;</li>
+        <li><code>send</code> — create a task by sending a message;</li>
+        <li><code>continue</code> — add input to an existing caller-visible task;</li>
+        <li><code>subscribe</code> — observe a task stream;</li>
+        <li><code>read</code> — retrieve a task or history;</li>
+        <li><code>cancel</code> — cancel a task.</li>
+      </ul>
+      <p>A policy may be role-, group-, scope-, or exact-subject-based. It
+        <span class="normative">MUST</span> identify an agent and operation explicitly;
+        catalog membership is not authorization.</p>
+
+      <h3>6.2. Default Deny</h3>
+      <p>An authenticated profile <span class="normative">MUST</span> deny an operation
+        if no policy permits it. Missing roles or claims do not inherit the local trusted
+        profile. A policy evaluation <span class="normative">MUST</span> occur for every
+        request, including stream and continuation operations.</p>
+
+      <h3>6.3. Policy Example</h3>
+      <pre>{
+  "agentId": "portfolio",
+  "principal": { "issuer": "issuer-id", "subject": "user:1234" },
+  "operations": ["discover", "send", "continue", "subscribe", "read", "cancel"]
+}</pre>
+      <p>Policies are host-owned and <span class="normative">MUST NOT</span> be authored or
+        modified by a workspace, the model, or a task message.</p>
+    </section>
+
+    <section id="task-scope">
+      <h2>7. Task and History Scope</h2>
+      <p>Task ownership from RFC-0001 remains agent ownership. Caller identity is an
+        additional access scope; it does not transfer the task's A2A owner away from the
+        agent.</p>
+      <p>An authenticated task <span class="normative">MUST</span> record a stable caller
+        subject hash or host-defined principal identifier alongside host ownership
+        metadata. Raw identity tokens and unnecessary personal claims
+        <span class="normative">MUST NOT</span> be persisted.</p>
+      <ul>
+        <li>A caller <span class="normative">MAY</span> access only tasks allowed by policy.</li>
+        <li>Policies <span class="normative">MAY</span> distinguish own-task access from
+          agent-wide administrative read access.</li>
+        <li>Task IDs <span class="normative">MUST NOT</span> be treated as authorization
+          capabilities when the authenticated profile is enabled.</li>
+        <li>Daily memories and history tools exposed to the model
+          <span class="normative">MUST</span> retain the agent/workspace scope and
+          <span class="normative">MUST NOT</span> silently widen a caller's task visibility.</li>
+      </ul>
+    </section>
+
+    <section id="downstream">
+      <h2>8. Delegated and Service Credentials</h2>
+      <h3>8.1. Credential Source</h3>
+      <p>RepoYak distinguishes credentials that represent the caller from credentials
+        that represent the host or agent.</p>
+      <table>
+        <thead><tr><th>Mode</th><th>Permitted use</th><th>Prohibition</th></tr></thead>
+        <tbody>
+          <tr><td>Delegated</td><td>A short-lived downstream credential obtained for the authenticated caller and target audience.</td><td>No reuse as a different principal or for an unapproved audience.</td></tr>
+          <tr><td>Service</td><td>An agent-owned or host-owned credential resolved by Secret Management binding policy.</td><td>No implication that the caller approved a service identity's full privileges.</td></tr>
+          <tr><td>SDK MCP OAuth</td><td>The SDK's in-memory session token lifecycle.</td><td>No extraction, persistence, or token passthrough by RepoYak.</td></tr>
+        </tbody>
+      </table>
+
+      <h3>8.2. On-Behalf-Of and Token Exchange</h3>
+      <p>If an IdP supports delegation, the host <span class="normative">MAY</span> exchange
+        a validated inbound token for a narrowly scoped downstream token. The exchange
+        <span class="normative">MUST</span> validate the requested audience and policy before
+        use, and the resulting token <span class="normative">MUST NOT</span> be returned to
+        the model or stored in task history.</p>
+      <p>Client credentials, client assertions, private keys, or refresh credentials used
+        by the exchange <span class="normative">MUST</span> be obtained through the Secret Management
+        secret bindings for the exchange consumer.</p>
+
+      <h3>8.3. No General Passthrough</h3>
+      <p>An inbound A2A credential <span class="normative">MUST NOT</span> be forwarded
+        automatically to an MCP server, CLI, or API. Downstream use requires an explicit
+        approved exchange or service-credential binding.</p>
+    </section>
+
+    <section id="discovery">
+      <h2>9. Authenticated Discovery and Agent Cards</h2>
+      <p>Agent cards in an authenticated profile <span class="normative">SHOULD</span>
+        advertise the supported authentication scheme without exposing secret values,
+        verifier configuration, or authorization policy. The advertised scheme
+        <span class="normative">MUST</span> match the actual enforcement configuration.</p>
+      <p>The host may filter catalog and card visibility based on authorization. A caller
+        denied <code>discover</code> <span class="normative">MUST NOT</span> learn protected
+        agent descriptions through an unfiltered catalog. A public unauthenticated catalog
+        is permitted only as an explicit deployment decision.</p>
+    </section>
+
+    <section id="proxy">
+      <h2>10. Reverse Proxy and Forwarded Identity</h2>
+      <p>Forwarded host and protocol headers remain URL-advertisement metadata under
+        RFC-0001. They do not establish caller identity.</p>
+      <p>A deployment that delegates authentication to a reverse proxy
+        <span class="normative">MUST</span> authenticate the proxy-to-RepoYak connection
+        and accept identity assertions only from an allowlisted proxy. The host
+        <span class="normative">MUST</span> remove client-supplied assertion headers and
+        <span class="normative">SHOULD</span> use mTLS between the proxy and RepoYak.</p>
+      <pre>TLS / public endpoint
+        │ proxy authenticates caller
+        ▼
+allowlisted loopback or mTLS proxy
+        │ sanitized identity assertion
+        ▼
+RepoYak</pre>
+      <p>A deployment <span class="normative">MUST NOT</span> trust an
+        <code>X-User</code>, <code>X-Subject</code>, or similar header from an
+        unauthenticated network peer.</p>
+    </section>
+
+    <section id="audit">
+      <h2>11. Audit and Redaction</h2>
+      <p>Security audit records <span class="normative">SHOULD</span> contain a stable
+        subject identifier, agent, operation, authorization decision, credential mode,
+        request correlation ID, timestamp, and outcome. They
+        <span class="normative">MUST NOT</span> contain access tokens, authorization
+        headers, cookies, client assertions, private keys, or delegated credentials.</p>
+      <p>Authentication and authorization failures <span class="normative">SHOULD</span>
+        be distinguishable to the operator but <span class="normative">MUST NOT</span>
+        disclose tenant structure, policy contents, token parsing details, or secret
+        values to untrusted callers.</p>
+    </section>
+
+    <section id="lifecycle">
+      <h2>12. Credential and Policy Lifecycle</h2>
+      <ul>
+        <li>Verifier, client, and signing secrets follow the Secret Management draft's rotation and revocation.</li>
+        <li>Public keys and public issuer metadata may be cached subject to configured
+          refresh and expiry.</li>
+        <li>Revoked credentials and policies <span class="normative">MUST</span> fail new
+          requests. A running task's handling of mid-flight revocation must be defined by
+          the deployment policy.</li>
+        <li>Policy changes <span class="normative">MUST NOT</span> be delivered through a
+          workspace or model tool.</li>
+        <li>Credential values remain host-local; model-visible configuration contains only
+          opaque references and profile identifiers.</li>
+      </ul>
+    </section>
+
+    <section id="errors">
+      <h2>13. Error Behavior</h2>
+      <table>
+        <thead><tr><th>Condition</th><th>Required response</th></tr></thead>
+        <tbody>
+          <tr><td>Credential missing</td><td>Authentication challenge; do not disclose configured issuers beyond card policy.</td></tr>
+          <tr><td>Credential invalid, expired, wrong audience, or wrong issuer</td><td>Reject as unauthenticated; do not echo the credential or detailed verifier result.</td></tr>
+          <tr><td>Authenticated but unauthorized</td><td>Return a generic authorization failure without exposing protected policy or other tasks.</td></tr>
+          <tr><td>Agent not discoverable</td><td>Return not found or equivalent to prevent unnecessary enumeration.</td></tr>
+          <tr><td>Downstream delegation denied</td><td>Fail the affected tool/service use without falling back to another identity.</td></tr>
+          <tr><td>Verifier or IdP unavailable</td><td>Fail closed unless an explicit bounded offline-validation policy has been approved.</td></tr>
+          <tr><td>Proxy assertion spoofing</td><td>Ignore or reject untrusted identity headers and record a sanitized event.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="security">
+      <h2>14. Security Considerations</h2>
+      <p>The principal risks are token replay, confused deputy behavior, authorization
+        bypass through task IDs, caller impersonation by forwarded headers, over-broad
+        delegated tokens, long-lived API credentials, and identity or token disclosure
+        through logs and model context.</p>
+      <p>Implementations <span class="normative">MUST</span> enforce TLS on non-loopback
+        connections, validate audience and issuer, bind authorization to agent and
+        operation, use the Secret Management draft for secret material, and prevent raw credentials from
+        entering tasks or model context.</p>
+      <p>Short-lived, audience-specific tokens are preferred. Authentication does not by
+        itself create an OS sandbox: tools still execute under the RepoYak host account.
+        Per-caller authorization therefore does not make arbitrary workspace or process
+        execution safe for hostile callers without a separate sandbox and tool policy.</p>
+    </section>
+
+    <section id="privacy">
+      <h2>15. Privacy Considerations</h2>
+      <p>Caller identity, group membership, and task history can be personal data. A host
+        <span class="normative">SHOULD</span> persist only the minimum stable principal
+        identifier needed for access control and audit. It
+        <span class="normative">MUST NOT</span> persist complete claims sets, token
+        contents, or identity-provider access tokens unless a separate, reviewed legal
+        and security requirement mandates it.</p>
+      <p>Agent-wide history reads must not become a mechanism to disclose one caller's
+        private tasks to another without explicit policy.</p>
+    </section>
+
+    <section id="operations">
+      <h2>16. Operational Considerations</h2>
+      <ul>
+        <li>Configure TLS termination and a trusted proxy before enabling external access.</li>
+        <li>Pin accepted issuers and audiences; monitor key rotation and IdP reachability.</li>
+        <li>Define policy review and revocation ownership separately from workspace ownership.</li>
+        <li>Use Secret Management draft references for verifier, client, and exchange credentials.</li>
+        <li>Test clock skew, key rollover, revocation, replay, and proxy-header spoofing.</li>
+        <li>Provide an explicit rollback from authenticated mode to loopback-only local
+          mode; never silently downgrade a public endpoint to unauthenticated access.</li>
+      </ul>
+    </section>
+
+    <section id="iana">
+      <h2>17. IANA Considerations</h2>
+      <p>This document makes no IANA requests. It does not define new OAuth grant types,
+        security-scheme names, media types, or globally registered claims.</p>
+    </section>
+
+    <section id="conformance">
+      <h2>18. Conformance</h2>
+      <p>An authenticated RepoYak implementation conforms when all applicable normative
+        requirements are implemented and the following can be demonstrated:</p>
+      <ul>
+        <li>authenticated and unauthenticated deployment profiles cannot be confused;</li>
+        <li>invalid, expired, wrong-audience, and wrong-issuer credentials are rejected;</li>
+        <li>authorization is evaluated per agent and operation;</li>
+        <li>task IDs alone do not grant task access;</li>
+        <li>raw credentials never appear in prompts, task history, ATIF, logs, or registry state;</li>
+        <li>downstream credentials are delegated or bound explicitly and never generally
+          passed through;</li>
+        <li>verifier and exchange secrets use Secret Management draft references;</li>
+        <li>forwarded identity is accepted only from an authenticated, allowlisted proxy;</li>
+        <li>revocation and IdP failure behavior is fail-closed or explicitly bounded;</li>
+        <li>RFC-0001 and the Secret Management draft conformance requirements remain satisfied.</li>
+      </ul>
+    </section>
+
+    <section id="references">
+      <h2>19. References</h2>
+      <h3>19.1. Normative References</h3>
+      <dl>
+        <dt>[SECRET-MANAGEMENT-DRAFT]</dt><dd><a href="secret-management.html">RepoYak Secret Management</a>.</dd>
+        <dt>[RFC-0001]</dt><dd><a href="../published/rfc-0001.html">RepoYak A2A Agent Host</a>.</dd>
+        <dt>[RFC2119]</dt><dd>Bradner, S., “Key words for use in RFCs to Indicate Requirement Levels”, BCP 14, RFC 2119.</dd>
+        <dt>[RFC8174]</dt><dd>Leiba, B., “Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words”, BCP 14, RFC 8174.</dd>
+      </dl>
+      <h3>19.2. Informative References</h3>
+      <dl>
+        <dt>[A2A]</dt><dd>A2A Protocol Specification.</dd>
+        <dt>[OAUTH2]</dt><dd>OAuth 2.0 Authorization Framework.</dd>
+        <dt>[TOKEN-EXCHANGE]</dt><dd>OAuth 2.0 Token Exchange.</dd>
+        <dt>[OIDC]</dt><dd>OpenID Connect Core.</dd>
+        <dt>[MUTUAL-TLS]</dt><dd>Authentication of mutually authenticated TLS clients.</dd>
+      </dl>
+    </section>
+  </main>
+
+  <footer>Authenticated A2A Agents with RepoYak — Work in Progress — 19 December 2026</footer>
+</body>
+</html>

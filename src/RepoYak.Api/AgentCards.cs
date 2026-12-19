@@ -42,4 +42,7 @@ public static class AgentCards
             .. (advertisedSkills ?? []).OrderBy(skill => skill.Id, StringComparer.Ordinal)
         ]
     };
+
+    public static AgentCard WithBaseUrl(AgentCard card, string baseUrl, string id) =>
+        Create(baseUrl, id, new RepositoryIdentity(card.Name, card.Description), card.Skills.Skip(1));
 }
