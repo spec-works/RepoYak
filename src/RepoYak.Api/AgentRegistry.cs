@@ -147,18 +147,21 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
     {
         var members = catalog is null ? null : RequireCatalog(catalog);
         return _agents.Values.Where(a => members is null || members.Contains(a.Registration.Id))
-            .OrderBy(a => a.Registration.Id, StringComparer.Ordinal).Select(View).ToArray();
+            .OrderBy(a => a.Registration.Id, StringComparer.Ordinal).Select(agent => View(agent)).ToArray();
     }
 
-    private AgentRegistrationView View(HostedAgent agent) => new(
+    private AgentRegistrationView View(HostedAgent agent, string? baseUrl = null) => new(
         agent.Registration.Id, agent.Registration.WorkspacePath, agent.Status, agent.Error,
-        $"{_baseUrl}/agents/{agent.Registration.Id}/.well-known/agent-card.json", agent.Registration.Persona,
+        $"{(baseUrl ?? _baseUrl).TrimEnd('/')}/agents/{agent.Registration.Id}/.well-known/agent-card.json", agent.Registration.Persona,
         _catalogs.Where(c => c.Value.Contains(agent.Registration.Id)).Select(c => c.Key).Order().ToArray(),
         agent.Registration.SessionMode ?? _defaultSessionMode,
         _persistentTasks ? agent.Registration.SessionMode ?? _defaultSessionMode : "single");
 
-    public AgentCard GetCard(string id) => RequireReady(id).Card
-        ?? throw new InvalidOperationException("Ready agent has no card.");
+    public AgentCard GetCard(string id, string? baseUrl = null)
+    {
+        var card = RequireReady(id).Card ?? throw new InvalidOperationException("Ready agent has no card.");
+        return baseUrl is null ? card : AgentCards.WithBaseUrl(card, baseUrl, id);
+    }
 
     public IA2ARequestHandler GetHandler(string id) => RequireReady(id).Server
         ?? throw new InvalidOperationException("Ready agent has no A2A server.");
@@ -187,7 +190,7 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
             : throw new AgentRegistryException(404, $"Catalog '{name}' does not exist.");
     }
 
-    public CatalogDocument Catalog(string name = "default")
+    public CatalogDocument Catalog(string name = "default", string? baseUrl = null)
     {
         var members = RequireCatalog(name);
         var catalog = new CatalogDocument
@@ -202,7 +205,7 @@ public sealed class AgentRegistry : IHostedService, IAsyncDisposable
                     Description = a.Card.Description,
                     Type = "application/a2a-agent-card+json",
                     Tags = [a.Registration.Id, "agent", "knowledge", "skills", "tools"],
-                    Url = View(a).CardUrl
+                    Url = View(a, baseUrl).CardUrl
                 }).ToList()
         };
         if (!AiCatalogValidator.Validate(catalog, ConformanceLevel.Discoverable).IsValid)

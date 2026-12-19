@@ -25,8 +25,8 @@ From the repository root in PowerShell:
 ```powershell
 dotnet test .\RepoYak.sln -c Release
 dotnet pack .\src\RepoYak.Api\RepoYak.Api.csproj -c Release `
-  -p:Version=0.2.0-preview.7 --output .\artifacts\packages
-.\scripts\verify-tool.ps1 -PackageDirectory .\artifacts\packages -Version 0.2.0-preview.7
+  -p:Version=0.2.0-preview.8 --output .\artifacts\packages
+.\scripts\verify-tool.ps1 -PackageDirectory .\artifacts\packages -Version 0.2.0-preview.8
 ```
 
 The verification script checks the matching package's required assets, installs the manifest
@@ -55,9 +55,9 @@ host deliberately rejects workspace paths through symlinks. From the repository 
 export TMPDIR="$(cd "${TMPDIR:-/tmp}" && pwd -P)/"
 dotnet test RepoYak.sln -c Release
 dotnet pack src/RepoYak.Api/RepoYak.Api.csproj -c Release \
-  -p:Version=0.2.0-preview.7 --output artifacts/packages
+  -p:Version=0.2.0-preview.8 --output artifacts/packages
 pwsh -File scripts/verify-tool.ps1 \
-  -PackageDirectory artifacts/packages -Version 0.2.0-preview.7
+  -PackageDirectory artifacts/packages -Version 0.2.0-preview.8
 ```
 
 Use a native ARM64 SDK for `osx-arm64` or a native x64 SDK for `osx-x64`. The verifier checks
@@ -70,7 +70,7 @@ Use a matching-architecture SDK: .NET 10's manifest selection can follow the ins
 even when `--arch` is supplied. For example, on Windows ARM64 with an x64 SDK installed:
 
 ```powershell
-.\scripts\verify-tool.ps1 -PackageDirectory .\artifacts\packages -Version 0.2.0-preview.7 `
+.\scripts\verify-tool.ps1 -PackageDirectory .\artifacts\packages -Version 0.2.0-preview.8 `
   -RuntimeIdentifier win-x64 -DotNetExecutable "C:\Program Files\dotnet\x64\dotnet.exe"
 ```
 
@@ -133,7 +133,7 @@ the published Preview.6 package or the command below.
 
 ```powershell
 repoyak stop
-dotnet tool update --global SpecWorks.RepoYak.Cli --version 0.2.0-preview.6
+dotnet tool update --global SpecWorks.RepoYak.Cli --version 0.2.0-preview.8
 ```
 
 `repoyak stop` shuts down the host and preserves registrations. Ctrl+C also stops a foreground
