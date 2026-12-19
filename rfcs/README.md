@@ -51,4 +51,3 @@ Before publication:
 5. Record the published document's SHA-256 checksum in the registry.
 6. Move the final HTML document into `published/`.
 7. Obtain CODEOWNER approval.
-

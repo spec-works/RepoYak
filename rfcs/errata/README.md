@@ -12,4 +12,3 @@ An erratum must identify:
 
 If the correction changes required behavior, do not publish it as errata. Create a
 replacement RFC in `../drafts/`.
-
