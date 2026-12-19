@@ -28,6 +28,10 @@ using the local IssuesSkill profile. Source implementation, integration and publ
 The [generated changelog](docs/changelog.md) projects reconstructed releases and completed milestone Changes.
 
 Design material: [persistent task and session history proposal](docs/proposals/persistent-task-and-session-history.html),
+the published [RepoYak A2A host RFC](rfcs/published/rfc-0001.html), the draft
+[secret management](rfcs/drafts/secret-management.html), plus
+[authenticated A2A agents](rfcs/drafts/authenticated-a2a.html), and the
+[RFC registry](rfcs/index.html),
 grounded in the imported [Agents, Tasks, and Sessions design note](docs/design-notes/agents-tasks-and-sessions.md).
 The durable task archive, physical-session registry, date-addressable recall, and opt-in daily rotation
 with memory synthesis are implemented in source. Installed Preview.6 lacks recall and daily compaction.

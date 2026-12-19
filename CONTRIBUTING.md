@@ -11,6 +11,20 @@ behaviour. Use the underlying A2A, AI Catalog, and Agent Skills specifications r
 introducing a competing protocol. Update the host contract and consumer skill when observable
 behaviour changes. Describe intentional deviations and limitations explicitly.
 
+## RFC lifecycle
+
+RepoYak RFCs live under `rfcs/` and use the lifecycle recorded in
+[the RFC registry](rfcs/index.html). Drafts may change in `rfcs/drafts/`. Publication
+is an explicit reviewed move into `rfcs/published/`. Publication assigns the stable
+`RFC-####` identifier, immutable-content checksum, and final registry entry. Drafts
+use descriptive `draft-*` identifiers and may evolve without an implementation-drift
+check.
+
+Published RFCs are immutable. Do not modify or delete a file in `rfcs/published/`.
+Record non-normative corrections in `rfcs/errata/`; make normative changes in a
+replacement RFC. Update supersession and errata status in `rfcs/index.html`, not in
+the published RFC body. Run `.\scripts\verify-rfcs.ps1` before submitting RFC changes.
+
 ## Tracking work and change evidence
 
 Use the [OKF engineering bundle](knowledge/index.md) and its [local profile](knowledge/references/work-tracking-profile.md)
@@ -41,6 +55,7 @@ With the .NET 10 SDK, from the repository root:
 
 ```powershell
 dotnet test .\RepoYak.sln
+.\scripts\verify-rfcs.ps1
 git diff --check
 ```
 
