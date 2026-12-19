@@ -456,6 +456,9 @@ Repository MCP configuration is subject to Copilot folder trust; registration do
 Repository file hooks remain disabled. Discovered servers may launch commands or contact external
 services under the host account, subject to runtime authentication and managed policies. Their tool
 calls use the host's automatic permission approval without per-call confirmation.
+RepoYak always launches the SDK-pinned Copilot runtime bundled beneath the installed `runtimes`
+directory. Ambient `COPILOT_CLI_PATH` and `COPILOT_SDK_DEFAULT_CONNECTION` values do not redirect
+the runtime; a missing bundled asset fails closed rather than falling back to another executable.
 Selecting a persona does not grant access to app conversation history, private memory, or external
 services. Retrieved workspace material goes to
 the configured inference runtime; only approved content should be hosted.
