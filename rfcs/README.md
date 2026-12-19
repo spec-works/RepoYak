@@ -40,6 +40,30 @@ implementation. Published RFCs are conformance references; any implementation ch
 that alters their requirements is handled through replacement and errata policy, not
 silent synchronization.
 
+## Verification
+
+Run:
+
+```powershell
+.\scripts\verify-rfcs.ps1
+```
+
+CI additionally supplies `-BaseCommit` so publication immutability can be checked
+against the pull request base. The verifier enforces:
+
+- unique registry identifiers and matching anchor/identifier pairs;
+- descriptive `draft-*` identifiers for drafts;
+- draft links to their stable registry entries;
+- numbered `rfc-####.html` filenames for published RFCs;
+- published status and `rel="version-history"` links;
+- registry SHA-256 checksums that match published RFC bytes;
+- no modification or deletion of an existing file under `rfcs/published/`.
+
+The verifier intentionally does **not** interpret normative prose or test drafts
+for implementation drift. Drafts are reviewed against the implementation as a
+publication activity. Published RFCs are immutable conformance records; later
+implementation changes must be reconciled through errata or a replacement RFC.
+
 ## Publication checklist
 
 Before publication:

@@ -1,3 +1,35 @@
+<#
+.SYNOPSIS
+Validates RepoYak RFC lifecycle metadata and published-document immutability.
+
+.DESCRIPTION
+Checks the HTML RFC registry and its draft and published documents for:
+
+- duplicate registry identifiers;
+- registry anchors, statuses, and identifiers that do not agree;
+- draft identifiers that already use an RFC number;
+- draft documents that do not link to their registry entry;
+- published RFC filenames, identifiers, statuses, version-history links, and SHA-256 checksums;
+- modifications to or deletion of an existing published RFC relative to BaseCommit.
+
+The verifier does not parse normative prose or check drafts for implementation
+drift. Drafts are mutable design input; published RFCs are conformance references.
+
+.PARAMETER BaseCommit
+Optional base commit used for a Git range comparison. When supplied, any non-addition
+change below rfcs/published relative to BaseCommit...HEAD fails validation.
+
+.EXAMPLE
+.\scripts\verify-rfcs.ps1
+
+Validates current registry and document consistency without comparing immutable
+published files to repository history.
+
+.EXAMPLE
+.\scripts\verify-rfcs.ps1 -BaseCommit origin/main
+
+Also rejects edits to or deletion of existing files below rfcs/published.
+#>
 [CmdletBinding()]
 param(
     [string]$BaseCommit
