@@ -1,8 +1,10 @@
+using System.Net;
 using A2A;
 using A2A.AspNetCore;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Net.Http.Headers;
+using Microsoft.AspNetCore.HttpOverrides;
 using SpecWorks.AiCatalog.Serialization;
 
 namespace RepoYak.Api;
@@ -11,6 +13,17 @@ public static class AgentEndpoints
 {
     public static void Map(WebApplication app, string? initialWorkspace)
     {
+        var forwarded = new ForwardedHeadersOptions
+        {
+            ForwardedHeaders = ForwardedHeaders.XForwardedHost | ForwardedHeaders.XForwardedProto,
+            ForwardLimit = 1
+        };
+        forwarded.KnownIPNetworks.Clear();
+        forwarded.KnownProxies.Clear();
+        forwarded.KnownProxies.Add(IPAddress.Loopback);
+        forwarded.KnownProxies.Add(IPAddress.IPv6Loopback);
+        app.UseForwardedHeaders(forwarded);
+
         var registry = app.Services.GetRequiredService<AgentRegistry>();
         var accessor = app.Services.GetRequiredService<IHttpContextAccessor>();
         app.Use(async (context, next) =>
@@ -25,13 +38,16 @@ public static class AgentEndpoints
             }
         });
         app.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
-        app.MapGet("/catalog", () => Results.Text(AiCatalogSerializer.Serialize(registry.Catalog()),
-            contentType: "application/ai-catalog+json"));
-        app.MapGet("/catalogs/{name}", (string name) =>
-            Results.Text(AiCatalogSerializer.Serialize(registry.Catalog(name)), contentType: "application/ai-catalog+json"));
+        app.MapGet("/catalog", (HttpContext context) =>
+            Results.Text(AiCatalogSerializer.Serialize(registry.Catalog(baseUrl: PublicBaseUrl(context))),
+                contentType: "application/ai-catalog+json"));
+        app.MapGet("/catalogs/{name}", (string name, HttpContext context) =>
+            Results.Text(AiCatalogSerializer.Serialize(registry.Catalog(name, PublicBaseUrl(context))),
+                contentType: "application/ai-catalog+json"));
         IResult Card(string agentId, HttpContext context)
         {
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(registry.GetCard(agentId), A2AJsonUtilities.DefaultOptions);
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(
+                registry.GetCard(agentId, PublicBaseUrl(context)), A2AJsonUtilities.DefaultOptions);
             var tag = new EntityTagHeaderValue($"\"{Convert.ToHexString(SHA256.HashData(bytes))}\"");
             context.Response.GetTypedHeaders().ETag = tag;
             context.Response.Headers.CacheControl = "max-age=60";
@@ -67,4 +83,7 @@ public static class AgentEndpoints
         app.MapA2A(new RoutedAgentHandler(registry, accessor, DefaultAgentId), "/a2a");
         app.MapHttpA2A(new RoutedAgentHandler(registry, accessor, DefaultAgentId), "");
     }
+
+    private static string PublicBaseUrl(HttpContext context) =>
+        $"{context.Request.Scheme}://{context.Request.Host}{context.Request.PathBase}";
 }

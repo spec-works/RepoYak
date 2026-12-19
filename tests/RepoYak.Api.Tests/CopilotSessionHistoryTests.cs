@@ -303,8 +303,8 @@ public sealed class CopilotSessionHistoryTests : IAsyncLifetime
     {
         await using var sdk = new FakeSdk();
         await using var runtime = sdk.Runtime();
-        var clock = new Clock(new DateTimeOffset(DateTime.UtcNow.Date.AddHours(23.5), TimeSpan.Zero));
         var policy = new HistoryQueryPolicy("America/New_York");
+        var clock = new Clock(policy.SessionDay(DateTimeOffset.UtcNow).Interval.StartUtc.AddHours(18.5));
         await using var agent = Agent(runtime, clock: clock, mode: "daily", policy: policy);
         await agent.StartAsync(Token);
         await agent.AskAsync("first", "Start", Token);

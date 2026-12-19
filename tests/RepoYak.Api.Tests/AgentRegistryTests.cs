@@ -794,6 +794,86 @@ public sealed class AgentRegistryTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ForwardedOriginFromLoopbackRewritesCardAndCatalogUrls()
+    {
+        var registry = CreateRegistry();
+        await registry.StartAsync(CancellationToken.None);
+        var builder = WebApplication.CreateBuilder([]);
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddSingleton(registry);
+        builder.Services.AddHttpContextAccessor();
+        await using var app = builder.Build();
+        AgentEndpoints.Map(app, InitialWorkspace);
+        await app.StartAsync();
+        try
+        {
+            var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+            using var http = new HttpClient { BaseAddress = new Uri(address) };
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/agents/portfolio/.well-known/agent-card.json");
+            request.Headers.TryAddWithoutValidation("X-Forwarded-Host", "manatee");
+            request.Headers.TryAddWithoutValidation("X-Forwarded-Proto", "https");
+            using var response = await http.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var card = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            foreach (var endpoint in card.RootElement.GetProperty("supportedInterfaces").EnumerateArray())
+            {
+                Assert.StartsWith("https://manatee/agents/portfolio", endpoint.GetProperty("url").GetString());
+            }
+
+            using var catalogRequest = new HttpRequestMessage(HttpMethod.Get, "/catalog");
+            catalogRequest.Headers.TryAddWithoutValidation("X-Forwarded-Host", "manatee");
+            catalogRequest.Headers.TryAddWithoutValidation("X-Forwarded-Proto", "https");
+            using var catalogResponse = await http.SendAsync(catalogRequest);
+            Assert.Equal(HttpStatusCode.OK, catalogResponse.StatusCode);
+            using var catalog = JsonDocument.Parse(await catalogResponse.Content.ReadAsStringAsync());
+            Assert.Equal("https://manatee/agents/portfolio/.well-known/agent-card.json",
+                catalog.RootElement.GetProperty("entries")[0].GetProperty("url").GetString());
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
+    [Fact]
+    public async Task ForwardedOriginFromNonLoopbackClientIsIgnored()
+    {
+        var registry = CreateRegistry();
+        await registry.StartAsync(CancellationToken.None);
+        var builder = WebApplication.CreateBuilder([]);
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddSingleton(registry);
+        builder.Services.AddHttpContextAccessor();
+        await using var app = builder.Build();
+        app.Use((context, next) =>
+        {
+            context.Connection.RemoteIpAddress = IPAddress.Parse("192.0.2.10");
+            return next(context);
+        });
+        AgentEndpoints.Map(app, InitialWorkspace);
+        await app.StartAsync();
+        try
+        {
+            var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+            using var http = new HttpClient { BaseAddress = new Uri(address) };
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/agents/portfolio/.well-known/agent-card.json");
+            request.Headers.TryAddWithoutValidation("X-Forwarded-Host", "manatee");
+            request.Headers.TryAddWithoutValidation("X-Forwarded-Proto", "https");
+            using var response = await http.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var card = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            foreach (var endpoint in card.RootElement.GetProperty("supportedInterfaces").EnumerateArray())
+            {
+                Assert.StartsWith(address, endpoint.GetProperty("url").GetString());
+            }
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
+    [Fact]
     public async Task DynamicHttpRoutesResolveCardsAndUnknownAgentsAndExposeNoAdminApi()
     {
         var registry = CreateRegistry();

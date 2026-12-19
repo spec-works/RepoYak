@@ -56,7 +56,7 @@ no separate .NET runtime or Copilot executable is required after installation.
 Install the RepoYak preview from NuGet.org after its release workflow completes:
 
 ```powershell
-dotnet tool install --global SpecWorks.RepoYak.Cli --version 0.2.0-preview.6
+dotnet tool install --global SpecWorks.RepoYak.Cli --version 0.2.0-preview.8
 repoyak start
 ```
 
@@ -64,8 +64,8 @@ To build a candidate from an authorized checkout and install it into a disposabl
 
 ```powershell
 dotnet pack .\src\RepoYak.Api\RepoYak.Api.csproj -c Release `
-  -p:Version=0.2.0-preview.7 --output .\artifacts\packages
-dotnet tool install SpecWorks.RepoYak.Cli --version 0.2.0-preview.7 `
+  -p:Version=0.2.0-preview.8 --output .\artifacts\packages
+dotnet tool install SpecWorks.RepoYak.Cli --version 0.2.0-preview.8 `
   --tool-path .\artifacts\preview7-test-tool --add-source .\artifacts\packages
 .\artifacts\preview7-test-tool\repoyak.cmd --version
 .\artifacts\preview7-test-tool\repoyak.cmd start `
