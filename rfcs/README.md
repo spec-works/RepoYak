@@ -56,7 +56,7 @@ against the pull request base. The verifier enforces:
 - draft links to their stable registry entries;
 - numbered `rfc-####.html` filenames for published RFCs;
 - published status and `rel="version-history"` links;
-- registry SHA-256 checksums that match published RFC bytes;
+- registry SHA-256 checksums that match published RFC UTF-8 bytes with LF line endings;
 - no modification or deletion of an existing file under `rfcs/published/`.
 
 The verifier intentionally does **not** interpret normative prose or test drafts

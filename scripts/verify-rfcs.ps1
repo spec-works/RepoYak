@@ -36,6 +36,19 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+function Get-NormalizedSha256 {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path
+    )
+
+    $content = (Get-Content $Path -Raw).Replace("`r`n", "`n")
+    $bytes = [System.Text.UTF8Encoding]::new($false, $true).GetBytes($content)
+    $hash = [System.Security.Cryptography.SHA256]::HashData($bytes)
+    [System.BitConverter]::ToString($hash).Replace('-', '').ToLowerInvariant()
+}
+
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $indexPath = Join-Path $repoRoot 'rfcs\index.html'
 $index = Get-Content $indexPath -Raw
@@ -95,7 +108,7 @@ Get-ChildItem $published -Filter '*.html' -File | ForEach-Object {
     if ($_.Name -ne ($id.Groups[1].Value.ToLowerInvariant() + '.html')) {
         throw "Published RFC '$($_.Name)' does not match its identifier."
     }
-    $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    $hash = Get-NormalizedSha256 $_.FullName
     $anchor = $id.Groups[1].Value.ToLowerInvariant()
     $entry = [regex]::Match($index, '(?s)<article id="' + [regex]::Escape($anchor) +
         '".*?</article>')
