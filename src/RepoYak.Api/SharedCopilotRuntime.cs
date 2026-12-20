@@ -1,4 +1,4 @@
-using GitHub.Copilot;
+using Microsoft.Copilot;
 using System.Runtime.InteropServices;
 
 namespace RepoYak.Api;
@@ -43,9 +43,10 @@ public sealed class SharedCopilotRuntime(ILogger<SharedCopilotRuntime> logger,
 
     private CopilotClient CreateClient()
     {
-        var options = new CopilotClientOptions();
+        var options = new CopilotClientOptions { Mode = CopilotClientMode.CodingAgent };
         var transport = Environment.GetEnvironmentVariable("COPILOT_SDK_DEFAULT_CONNECTION");
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("COPILOT_CLI_PATH"))
+        var explicitRuntime = Environment.GetEnvironmentVariable("COPILOT_CLI_PATH");
+        if (string.IsNullOrEmpty(explicitRuntime)
             && (string.IsNullOrEmpty(transport) || transport.Equals("stdio", StringComparison.OrdinalIgnoreCase)))
         {
             var relativePath = Path.Combine("runtimes", RuntimeInformation.RuntimeIdentifier,
@@ -56,9 +57,12 @@ public sealed class SharedCopilotRuntime(ILogger<SharedCopilotRuntime> logger,
             if (File.Exists(runtime))
             {
                 logger.LogInformation("Using bundled Copilot runtime {RuntimePath}", runtime);
-                options.Connection = RuntimeConnection.ForStdio(path: runtime);
+                options.Runtime = RuntimeConnection.ForSpawnedStdio(path: runtime);
             }
         }
+        options.Runtime ??= transport?.Equals("inprocess", StringComparison.OrdinalIgnoreCase) == true
+            ? RuntimeConnection.ForInProcess()
+            : RuntimeConnection.ForSpawnedStdio(path: explicitRuntime);
         return new CopilotClient(options);
     }
 
