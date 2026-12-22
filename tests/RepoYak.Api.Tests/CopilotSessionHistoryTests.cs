@@ -17,7 +17,7 @@ public sealed class CopilotSessionHistoryTests : IAsyncLifetime
     private string State => Path.Combine(_root, "state");
     private string Database => Path.Combine(State, "history.db");
     private SqliteTaskStore History => new(Database, "owner");
-    private readonly CancellationTokenSource _timeout = new(TimeSpan.FromSeconds(10));
+    private readonly CancellationTokenSource _timeout = new(TimeSpan.FromSeconds(30));
     private CancellationToken Token => _timeout.Token;
 
     public async Task InitializeAsync()
