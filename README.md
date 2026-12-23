@@ -28,6 +28,10 @@ using the local IssuesSkill profile. Source implementation, integration and publ
 The [generated changelog](docs/changelog.md) projects reconstructed releases and completed milestone Changes.
 
 Design material: [persistent task and session history proposal](docs/proposals/persistent-task-and-session-history.html),
+the published [RepoYak A2A host RFC](rfcs/published/rfc-0001.html), the draft
+[secret management](rfcs/drafts/secret-management.html), plus
+[authenticated A2A agents](rfcs/drafts/authenticated-a2a.html), and the
+[RFC registry](rfcs/index.html),
 grounded in the imported [Agents, Tasks, and Sessions design note](docs/design-notes/agents-tasks-and-sessions.md).
 The durable task archive, physical-session registry, date-addressable recall, and opt-in daily rotation
 with memory synthesis are implemented in source. Installed Preview.6 lacks recall and daily compaction.
@@ -36,7 +40,7 @@ This is an **incubating host/tool**, not a published conformant Spec-Works part.
 [ADR 0001](adr/0001-spec-works-incubation.md) records the affiliation and staging exceptions.
 
 A local multi-agent A2A host backed by the Microsoft Copilot SDK for .NET
-(currently packaged as `GitHub.Copilot.SDK`). Each configured workspace
+(packaged as `Microsoft.Copilot.SDK`). Each configured workspace
 supplies an agent's knowledge, instructions, skills, and descriptive identity. Each agent owns a
 persistent Copilot session and a separate A2A task store. Workspaces can be ordinary document
 folders or Git repositories. Git support is detected from a `.git` file or directory at the

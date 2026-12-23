@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using A2A;
-using GitHub.Copilot;
+using Microsoft.Copilot;
 
 namespace RepoYak.Api;
 
@@ -13,21 +13,30 @@ public sealed record AgentTraceEvent(AgentTraceKind Kind, DateTimeOffset Timesta
     string? TurnId = null, string? Message = null, string? ToolCallId = null,
     string? ToolName = null, bool? Success = null)
 {
-#pragma warning disable GHCP001
-    public static AgentTraceEvent? FromSdkEvent(SessionEvent item, DateTimeOffset observedAt) => item switch
+    public static AgentTraceEvent? FromSdkEvent(
+        SessionEvent item, DateTimeOffset observedAt, ISet<string>? childTurns = null)
     {
-        AssistantTurnStartEvent turn when turn.Data.ParentToolCallId is null => new(AgentTraceKind.TurnStarted, observedAt, turn.Data.TurnId),
-        AssistantMessageEvent message when message.Data.ParentToolCallId is null
-            && !string.Equals(message.Data.Phase, "analysis", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(message.Data.Phase, "reasoning", StringComparison.OrdinalIgnoreCase)
-            => new(AgentTraceKind.Message, observedAt, message.Data.TurnId, message.Data.Content),
-        ToolExecutionStartEvent tool when tool.Data.ParentToolCallId is null => new(AgentTraceKind.ToolStarted, observedAt, tool.Data.TurnId,
-            ToolCallId: tool.Data.ToolCallId, ToolName: tool.Data.ToolName),
-        ToolExecutionCompleteEvent tool when tool.Data.ParentToolCallId is null => new(AgentTraceKind.ToolCompleted, observedAt, tool.Data.TurnId,
-            ToolCallId: tool.Data.ToolCallId, Success: tool.Data.Success),
-        _ => null
-    };
-#pragma warning restore GHCP001
+        if (item is AssistantTurnStartEvent parentTurn && parentTurn.Data.ParentToolCallId is not null)
+        {
+            if (parentTurn.Data.TurnId is not null) childTurns?.Add(parentTurn.Data.TurnId);
+            return null;
+        }
+        return item switch
+        {
+            AssistantTurnStartEvent turn => new(AgentTraceKind.TurnStarted, observedAt, turn.Data.TurnId),
+            AssistantMessageEvent message when childTurns?.Contains(message.Data.TurnId ?? "") != true
+                && !string.Equals(message.Data.Phase, "analysis", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(message.Data.Phase, "reasoning", StringComparison.OrdinalIgnoreCase)
+                => new(AgentTraceKind.Message, observedAt, message.Data.TurnId, message.Data.Content),
+            ToolExecutionStartEvent tool when childTurns?.Contains(tool.Data.TurnId ?? "") != true =>
+                new(AgentTraceKind.ToolStarted, observedAt, tool.Data.TurnId,
+                    ToolCallId: tool.Data.ToolCallId, ToolName: tool.Data.ToolName),
+            ToolExecutionCompleteEvent tool when childTurns?.Contains(tool.Data.TurnId ?? "") != true =>
+                new(AgentTraceKind.ToolCompleted, observedAt, tool.Data.TurnId,
+                    ToolCallId: tool.Data.ToolCallId, Success: tool.Data.Success),
+            _ => null
+        };
+    }
 }
 
 public sealed class AtifTrajectory(string taskId)

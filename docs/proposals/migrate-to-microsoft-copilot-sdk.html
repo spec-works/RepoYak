@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Proposal: Migrate RepoYak to Microsoft Copilot SDK</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #fff; --fg: #202124; --muted: #5f6368; --rule: #b8bec6;
+      --box: #f7f8fa; --accent: #8a1847; --accent-soft: #f8e7ed;
+      --link: #0759b7; --code: #edf5ff;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #15171a; --fg: #e8eaed; --muted: #bdc1c6; --rule: #59636e;
+        --box: #1d2025; --accent: #f58aaa; --accent-soft: #341e27;
+        --link: #8ab4f8; --code: #14263a;
+      }
+    }
+    body {
+      margin: 0; background: var(--bg); color: var(--fg);
+      font: 16px/1.55 Georgia, "Times New Roman", serif;
+    }
+    main { max-width: 960px; margin: 0 auto; padding: 2.25rem 1.25rem 5rem; }
+    header { border-bottom: 3px double var(--accent); padding-bottom: 1rem; }
+    h1, h2, h3, h4 { font-family: Arial, sans-serif; line-height: 1.3; }
+    h1 { color: var(--accent); font-size: 2rem; }
+    h2 {
+      margin-top: 2.5rem; padding-top: .9rem; border-top: 2px solid var(--accent);
+      font-size: 1.35rem;
+    }
+    h3 { color: var(--accent); margin-top: 1.8rem; font-size: 1.1rem; }
+    a { color: var(--link); }
+    nav, .note {
+      margin: 1.5rem 0; padding: 1rem 1.25rem; border: 1px solid var(--accent);
+      border-left-width: 5px; background: var(--accent-soft);
+    }
+    nav p { margin: .3rem 0; }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: .94rem; }
+    th, td {
+      border: 1px solid var(--rule); padding: .5rem .65rem;
+      text-align: left; vertical-align: top;
+    }
+    th { background: var(--accent-soft); font-family: Arial, sans-serif; }
+    code, pre { font-family: "Courier New", monospace; font-size: .9em; }
+    code { background: var(--code); padding: .08rem .22rem; }
+    pre {
+      white-space: pre-wrap; overflow-wrap: anywhere; margin: 1rem 0;
+      padding: .85rem 1rem; border: 1px solid var(--accent);
+      border-left-width: 4px; background: var(--code);
+    }
+    .meta { color: var(--muted); }
+    .status {
+      display: inline-block; padding: .25rem .6rem; border-radius: 3px;
+      background: var(--accent-soft); color: var(--accent); font: 700 .85rem Arial, sans-serif;
+    }
+    footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--rule); color: var(--muted); }
+    @media print { main { max-width: none; padding: 0; } nav { display: none; } }
+  </style>
+</head>
+<body>
+<main itemscope itemtype="https://schema.org/TechArticle">
+  <header>
+    <span class="status">Proposal</span>
+    <h1 itemprop="name">Migrate RepoYak to Microsoft Copilot SDK</h1>
+    <p class="meta">RepoYak &middot; 20 December 2026 &middot; Migration planning document</p>
+    <p><strong>Recommendation:</strong> migrate from the legacy
+      <code>GitHub.Copilot.SDK 1.0.28</code> package to
+      <code>Microsoft.Copilot.SDK 2.0.16</code> or a later verified 2.x release through
+      a gated, behavior-preserving migration. The change is a package, namespace,
+      runtime-hosting, and session-configuration migration, not a simple version bump.</p>
+  </header>
+
+  <nav aria-label="Contents">
+    <strong>Contents</strong>
+    <p><a href="#scope">Scope and motivation</a> &middot;
+      <a href="#baseline">Current baseline</a> &middot;
+      <a href="#comparison">Feature comparison</a> &middot;
+      <a href="#mapping">API migration map</a> &middot;
+      <a href="#runtime">Runtime and packaging</a> &middot;
+      <a href="#sessions">Session behavior</a> &middot;
+      <a href="#extensions">Extensions</a> &middot;
+      <a href="#compatibility">Compatibility</a> &middot;
+      <a href="#plan">Migration plan</a> &middot;
+      <a href="#rollback">Rollback</a> &middot;
+      <a href="#acceptance">Acceptance</a> &middot;
+      <a href="#open">Open questions</a> &middot;
+      <a href="#references">References</a></p>
+  </nav>
+
+  <section id="scope">
+    <h2>1. Scope and motivation</h2>
+    <p>RepoYak currently depends on the legacy <code>GitHub.Copilot.SDK</code>
+      package, version 1.0.28. It uses one shared <code>CopilotClient</code>, one agent
+      SDK session per registered workspace, a bundled spawned runtime, session-local
+      permissions and user-input callbacks, and an explicit extension opt-out.</p>
+    <p>The Microsoft Copilot SDK v2 line is the successor package and provides features
+      not available in 1.0.28, notably exact host-supplied extension entrypoint paths,
+      independent extension source selection, extension state observation, stronger
+      session option grouping, network callbacks, sandbox policy APIs, and in-process
+      hosting.</p>
+    <aside class="note">
+      This proposal does not authorize the migration or publication. It defines the
+      implementation and validation work required before changing RepoYak's runtime
+      dependency. Published RFC-0001 remains the normative RepoYak host contract.
+    </aside>
+    <h3>1.1. Goals</h3>
+    <ul>
+      <li>Adopt a supported successor package and its verified runtime assets.</li>
+      <li>Preserve RepoYak's public A2A behavior, registration model, task persistence,
+        per-agent session isolation, and management CLI behavior.</li>
+      <li>Use v2's structured session options to preserve all explicit RepoYak policy,
+        especially file hooks, skills, personas, tool filters, permissions, and MCP auth.</li>
+      <li>Enable a feasible Copilot CLI extension design using exact host-trusted
+        <code>ExtensionPaths</code> plus a connection-scoped launch provider.</li>
+      <li>Reduce version drift by pinning the SDK package, runtime, native assets, and
+        extension contract as one verified unit.</li>
+    </ul>
+    <h3>1.2. Non-goals</h3>
+    <ul>
+      <li>Changing A2A protocol behavior or RepoYak's task/history schema.</li>
+      <li>Adopting every new v2 capability in the first migration.</li>
+      <li>Replacing the shared runtime with a runtime pool.</li>
+      <li>Changing persisted session identity or silently discarding existing SDK
+        conversations.</li>
+      <li>Publishing a new package before all advertised RID builds and installed-tool
+        checks pass.</li>
+    </ul>
+  </section>
+
+  <section id="baseline">
+    <h2>2. Current baseline</h2>
+    <table>
+      <thead><tr><th>RepoYak surface</th><th>Current 1.0.28 integration</th><th>Migration risk</th></tr></thead>
+      <tbody>
+        <tr><td>Package</td><td><code>GitHub.Copilot.SDK 1.0.28</code> and
+          <code>using GitHub.Copilot</code></td><td>All SDK namespaces and several public
+          type names change.</td></tr>
+        <tr><td>Runtime</td><td>One singleton <code>SharedCopilotRuntime</code> lazily
+          starts one SDK client and bundled stdio runtime.</td><td>v2 defaults to an
+          in-process runtime, while RepoYak currently relies on a child process and
+          packaged <code>runtimes/&lt;rid&gt;/native</code> assets.</td></tr>
+        <tr><td>Sessions</td><td><code>SessionConfig</code> and
+          <code>ResumeSessionConfig</code> inherit from a flat
+          <code>SessionConfigBase</code>.</td><td>v2 reorganizes options into nested
+          sections; field-for-field translation is unsafe without a compatibility test.</td></tr>
+        <tr><td>Permissions and input</td><td>Session callbacks call RepoYak permission
+          and A2A continuation logic.</td><td>Callback signatures and option locations
+          change; cancellation and serialization semantics require direct tests.</td></tr>
+        <tr><td>Configuration discovery</td><td>MCP, skills, agents, instructions, and
+          repository hooks are explicitly configured.</td><td>v2 options are broader and
+          some defaults differ by client mode.</td></tr>
+        <tr><td>Extensions</td><td>Explicitly disabled with
+          <code>RequestExtensions = false</code>.</td><td>v2 can select extension sources
+          and exact standalone entrypoint paths, but the launch provider remains
+          connection-scoped.</td></tr>
+        <tr><td>Persistence</td><td>RepoYak stores SDK session IDs and durable task/session
+          metadata in SQLite.</td><td>Cross-version resume is unknown and must be proven
+          or deliberately migrated.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="comparison">
+    <h2>3. Feature comparison</h2>
+    <table>
+      <thead><tr><th>Capability</th><th>GitHub Copilot SDK 1.0.28</th><th>Microsoft Copilot SDK 2.0.16</th><th>RepoYak treatment</th></tr></thead>
+      <tbody>
+        <tr><td>Default runtime</td><td>Bundled child-process/stdIO integration in
+          RepoYak</td><td>In-process native runtime by default; spawned stdio/TCP and
+          external connections remain available</td><td>Preserve spawned stdio initially
+          to minimize unrelated behavior change.</td></tr>
+        <tr><td>Connection-level extension launch provider</td><td>Supported</td><td>Supported</td><td>Keep one host-owned provider; it remains shared by all sessions.</td></tr>
+        <tr><td>Exact host-supplied extension modules</td><td>Not exposed</td><td><code>ExtensionPaths</code></td><td>Required for the extension RFC's trusted-entrypoint model.</td></tr>
+        <tr><td>Extension sources</td><td>No explicit session source-selection API in the
+          pinned package</td><td><code>ExtensionSources</code>: user, project, plugins,
+          session</td><td>Use explicit source policy for opted-in agents.</td></tr>
+        <tr><td>Extension SDK injection</td><td><code>ExtensionSdkPath</code></td><td><code>Extensions.SdkPath</code></td><td>Map to the matching bundled v2 SDK assets.</td></tr>
+        <tr><td>Extension state events</td><td>Limited</td><td>Loaded-extension events and
+          host-state notification APIs</td><td>Optional observability; not required for
+          migration parity.</td></tr>
+        <tr><td>Repository trust for extensions</td><td>Legacy behavior</td><td><code>RequireRepositoryTrust</code></td><td>Enable and test for project-provided extensions.</td></tr>
+        <tr><td>Session options</td><td>Mostly flat</td><td>Nested option groups for
+          instructions, skills, tools, agents, permissions, MCP, state, extensions,
+          filesystem, hooks, and events</td><td>Replace the single generic
+          <code>Configure&lt;T&gt;</code> mapper with explicit v2 option builders.</td></tr>
+        <tr><td>Network callbacks</td><td>Limited in 1.0.28</td><td>Connection-level proxy
+          resolution and authentication callbacks</td><td>Out of first-migration scope;
+          preserve ambient runtime networking.</td></tr>
+        <tr><td>Sandbox policy</td><td>Limited direct SDK exposure</td><td>Filesystem and
+          network sandbox policy APIs</td><td>Out of first-migration scope; avoid
+          changing the existing trust boundary.</td></tr>
+        <tr><td>Cloud/resident sessions</td><td>Not used by RepoYak</td><td>Supported</td><td>Explicitly remain out of scope.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="mapping">
+    <h2>4. API migration map</h2>
+    <table>
+      <thead><tr><th>Current API</th><th>v2 destination</th><th>Migration note</th></tr></thead>
+      <tbody>
+        <tr><td><code>GitHub.Copilot</code></td><td><code>Microsoft.Copilot</code></td><td>Replace namespaces; verify no legacy package is transitively retained.</td></tr>
+        <tr><td>No explicit client mode</td><td><code>CopilotClientOptions.Mode</code></td><td>Required in v2. Use <code>CodingAgent</code> for current CLI-like behavior unless a deliberate move to <code>Empty</code> is separately designed. Test every default that mode selection changes.</td></tr>
+        <tr><td><code>CopilotClientOptions.Connection</code></td><td><code>CopilotClientOptions.Runtime</code></td><td>Explicitly choose spawned stdio. Do not silently accept the v2 in-process default.</td></tr>
+        <tr><td><code>RuntimeConnection.ForStdio(path)</code></td><td><code>RuntimeConnection.ForSpawnedStdio(path)</code></td><td>Configure the returned owned connection rather than root client options; verify the packaged native asset layout.</td></tr>
+        <tr><td><code>CopilotClientOptions.BaseDirectory</code></td><td><code>OwnedRuntimeConnection.BaseDirectory</code></td><td>Set on the owned spawned connection and preserve the RepoYak-specific runtime state home.</td></tr>
+        <tr><td><code>CopilotClientOptions.WorkingDirectory</code></td><td>Owned/child-process runtime working-directory option</td><td>Map the runtime process working directory separately from each session's workspace working directory.</td></tr>
+        <tr><td><code>CopilotClientOptions.Environment</code></td><td>Spawned connection environment</td><td>Configure child-process environment on the connection. Do not infer in-process behavior from this mapping.</td></tr>
+        <tr><td><code>CopilotClientOptions.UseLoggedInUser</code></td><td><code>CopilotClientOptions.GitHub.UseLoggedInUser</code></td><td>Preserve the current runtime-wide logged-in-user policy for production and isolated verification clients.</td></tr>
+        <tr><td><code>SessionConfig</code></td><td><code>CreateSessionOptions</code></td><td>Map session name/ID, model, system message, working directory, and grouped options.</td></tr>
+        <tr><td><code>ResumeSessionConfig</code></td><td><code>ResumeSessionOptions</code></td><td>Preserve resume continuity and pending-work policy; test session IDs from 1.0.28.</td></tr>
+        <tr><td><code>RequestExtensions</code></td><td><code>SessionExtensionOptions.Enabled</code></td><td>Default to false for RepoYak agents unless explicitly opted in.</td></tr>
+        <tr><td><code>ExtensionSdkPath</code></td><td><code>SessionExtensionOptions.SdkPath</code></td><td>Inject only matching bundled v2 SDK assets.</td></tr>
+        <tr><td>No exact-path API</td><td><code>SessionOptionsBase.ExtensionPaths</code></td><td>Supply host-approved absolute entrypoints on create and cold resume.</td></tr>
+        <tr><td>No source policy API</td><td><code>SessionOptionsBase.ExtensionSources</code></td><td>Define user/project/plugin/session source policy explicitly.</td></tr>
+        <tr><td><code>EnableSessionStore = false</code></td><td><code>SessionStateOptions.EnableCrossSessionStore = false</code></td><td>Set explicitly on every create and resume. This disables cross-session search/store access; it does not disable the session's own continuity or transcript.</td></tr>
+        <tr><td><code>OnPermissionRequest</code></td><td><code>SessionPermissionOptions.OnRequest</code></td><td>Preserve summarize/block rejection. Use an explicit policy handler instead of assuming <code>PermissionHandler.ApproveAll</code> is universally valid; it is intended for unmanaged sessions.</td></tr>
+        <tr><td>Tool, skill, agent, MCP flat properties</td><td>Nested v2 option groups</td><td>Keep compatibility assertions on serialized session create/resume payloads.</td></tr>
+        <tr><td>Client extension provider</td><td>v2 connection-level extension provider</td><td>Keep host-owned and registered before any session; approvals are not agent-local.</td></tr>
+      </tbody>
+    </table>
+    <p>The API names in this table are a migration checklist based on
+      <code>Microsoft.Copilot.SDK 2.0.16</code>. Implementation must compile against the
+      selected package and revise the table if a later 2.x version changes a public API.</p>
+  </section>
+
+  <section id="runtime">
+    <h2>5. Runtime and packaging migration</h2>
+    <h3>5.1. Runtime hosting decision</h3>
+    <p>RepoYak should initially preserve spawned stdio hosting. The v2 in-process default
+      would change crash isolation and process accounting, making it a separate
+      architectural decision. Before changing that policy, record an ADR evaluating
+      process isolation, native runtime lifetime, shutdown, upgrade replacement, and
+      RID packaging.</p>
+    <h3>5.2. Package assets</h3>
+    <ul>
+      <li>Replace the legacy package reference and all namespace imports.</li>
+      <li>Inventory package-owned runtime assets for win-x64, win-arm64, osx-x64, and
+        osx-arm64 after restore and publish.</li>
+      <li>Update the single-file exclusion rules and installed-tool verifier for the v2
+        runtime layout.</li>
+      <li>Verify that <code>copilot-sdk/index.js</code> and
+        <code>copilot-sdk/extension.js</code> are present and version-matched when
+        extensions are enabled.</li>
+      <li>Do not mix v1 client packages, v2 runtime assets, or unrelated extension SDK
+        folders in one published tool.</li>
+    </ul>
+    <h3>5.3. Configuration and authentication</h3>
+    <p>Runtime-level authentication, base state, environment, telemetry, and logging must
+      be explicitly mapped to v2 client options. Session-level authentication must remain
+      per session. Existing Copilot state directories should remain compatible only when
+      compatibility is demonstrated by live resume tests.</p>
+  </section>
+
+  <section id="sessions">
+    <h2>6. Session behavior preservation</h2>
+    <p>The migration's highest-risk area is configuration equivalence. The implementation
+      should introduce a single testable builder for each create and resume path, then
+      compare the resulting JSON-RPC behavior rather than relying on property-name
+      similarity.</p>
+    <ul>
+      <li>Preserve RepoYak's model override and workspace working directory.</li>
+      <li>Preserve the system prompt and application of one configured persona.</li>
+      <li>Preserve skills, custom agents, MCP configuration discovery, and disabled
+        repository file hooks.</li>
+      <li>Set <code>State.EnableCrossSessionStore = false</code> on every create and
+        resume. This preserves the current exclusion of shared cross-session retrieval
+        without disabling the active session's own transcript or saved continuity.
+        Test that one registered agent cannot discover another agent's session content.</li>
+      <li>Preserve RepoYak's permission policy explicitly. While blocked or summarizing,
+        reject permission requests as today. In unmanaged environments, preserve automatic
+        approval only where <code>PermissionHandler.ApproveAll</code> is valid. When
+        managed settings are active, use the managed-policy-compatible decision path and
+        never let an invalid auto-approval handler terminate the task.</li>
+      <li>Preserve structured user input and authentication continuation callbacks.</li>
+      <li>Preserve session creation, resume, explicit reset, daily rotation, and failure
+        recovery ordering.</li>
+    </ul>
+    <p>Repository-local fake-runtime tests should assert semantic groups in the v2
+      create/resume payloads. They should not couple to incidental JSON property ordering.</p>
+    <p>Add a managed-settings matrix covering ordinary, blocked, summarizing, managed
+      allowed, and managed denied permission requests. The acceptance result must show
+      that policy rejection is reported as a governed decision, not as an SDK exception.</p>
+  </section>
+
+  <section id="extensions">
+    <h2>7. Copilot CLI extensions</h2>
+    <p>The extension proposal requires v2's exact-path capability. Host-owned extension
+      declarations should configure the connection-scoped launch provider, while each
+      agent registration controls whether its SDK sessions request extension support.
+      For an opted-in agent, RepoYak supplies the approved
+      <code>ExtensionPaths</code>, <code>ExtensionSources</code>, and matching extension
+      SDK path on creation and cold resume.</p>
+    <ol>
+      <li>Start the shared client with one host-level extension launch provider.</li>
+      <li>Keep extensions disabled for agents that have not opted in.</li>
+      <li>For opted-in agents, enable extensions and supply only the paths authorized by
+        host configuration.</li>
+      <li>On each launch or reload, validate the discovered entrypoint's source ID,
+        canonical path, and digest through the host launch provider.</li>
+      <li>Launch through the trusted broker with the matching v2 extension SDK and a
+        narrowed child environment.</li>
+    </ol>
+    <aside class="note">
+      Even in v2, the launch provider remains connection-scoped. Agent opt-in determines
+      session discovery and exact-path supply; it does not create independent per-agent
+      approval policies. Keep executable trust host-scoped.
+    </aside>
+  </section>
+
+  <section id="compatibility">
+    <h2>8. Compatibility and migration boundaries</h2>
+    <h3>8.1. Existing SDK sessions</h3>
+    <p>No migration should assume that v2 can resume every transcript created by 1.0.28.
+      Before release, test all four cases:</p>
+    <ul>
+      <li>v2 creates and resumes a v2 session;</li>
+      <li>v2 cold-resumes the latest v1-created session;</li>
+      <li>v2 rejects an unsupported v1 session with an actionable error and leaves RepoYak
+        history intact; and</li>
+      <li>an explicit new-session path recovers without silently relabeling or deleting
+        the old session.</li>
+    </ul>
+    <h3>8.2. Public behavior</h3>
+    <p>The A2A endpoints, agent cards, task states, management CLI, package command, and
+      persisted RepoYak records are compatibility boundaries. SDK event names and internal
+      callback APIs are not public RepoYak contracts, but their externally observable
+      timing and failure behavior are.</p>
+    <h3>8.3. Version pinning</h3>
+    <p>Pin one exact 2.x version for implementation and packaging. Do not allow floating
+      prerelease or runtime versions. A later SDK upgrade remains a separate change with
+      its own compatibility evidence.</p>
+  </section>
+
+  <section id="plan">
+    <h2>9. Delivery plan</h2>
+    <ol>
+      <li><strong>Establish v2 spike.</strong> Change only a disposable test project to
+        2.0.16, enumerate assets, start the bundled spawned runtime, create a session,
+        run the existing no-inference handshake, and cold-resume it.</li>
+      <li><strong>Build adapters.</strong> Add a narrow RepoYak SDK adapter so package and
+        namespace changes are concentrated. Translate client creation, session options,
+        callbacks, and event mapping.</li>
+      <li><strong>Preserve behavior.</strong> Port fake-runtime tests first, then rerun the
+        existing task, history, user-input, authentication, and session tests without
+        weakening assertions.</li>
+      <li><strong>Migrate packaging.</strong> Update project assets, runtime extraction,
+        single-file exclusions, and all RID packaging verification scripts.</li>
+      <li><strong>Run native verification.</strong> Validate all four advertised RIDs,
+        installed tool startup, A2A ping, input callbacks, auth boundary, and persisted
+        session resume.</li>
+      <li><strong>Implement extension support.</strong> Add host declarations, agent opt-in,
+        exact paths, source policy, provider validation, and broker launch only after
+        base v2 parity is stable.</li>
+      <li><strong>Review and publish.</strong> Update RFC/host documentation as a separate
+        accepted contract change, then publish only after full installed-package evidence.</li>
+    </ol>
+  </section>
+
+  <section id="rollback">
+    <h2>10. Rollback and fallback</h2>
+    <p>Do not overwrite the last verified v1 package or runtime assets. Keep the migration
+      on a branch until all release gates pass. If a critical regression is discovered
+      before publication, restore the v1 package and runtime layout as one revertable
+      change.</p>
+    <p>If v2 has already been published, fallback must not promise that v1 can resume v2
+      sessions. Rollback documentation must preserve the existing RepoYak state, instruct
+      operators to stop and back up the host, and state whether v2-created sessions must
+      be retained for read-only history or explicitly replaced.</p>
+  </section>
+
+  <section id="acceptance">
+    <h2>11. Acceptance evidence</h2>
+    <ul>
+      <li>The package lock and resolved dependency graph contain
+        <code>Microsoft.Copilot.SDK</code> at the selected exact version and no
+        <code>GitHub.Copilot.SDK</code> reference.</li>
+      <li>All existing source tests pass, including create, resume, reset, daily rotation,
+        cancellation, user input, local MCP authentication, task persistence, and history.</li>
+      <li>Every created and resumed session explicitly disables cross-session store access,
+        and a regression test proves one RepoYak agent cannot retrieve another agent's
+        session through the SDK.</li>
+      <li>Managed-settings and unmanaged permission decisions are both covered; no
+        unsupported auto-approval path throws during a normal task.</li>
+      <li>Fake runtime payload tests prove v2 configuration equivalence for every explicit
+        1.0.28 behavior RepoYak relies on.</li>
+      <li>All four RID packages include the complete matching runtime and pass installed
+        tool verification.</li>
+      <li>A real disposable authenticated profile proves create, restart/resume, reset,
+        model response, and input callbacks.</li>
+      <li>A live v1-created session is either proven resumable or the documented recovery
+        path is proven safe.</li>
+      <li>Extension opt-out remains the default and fixes the original startup failure;
+        opted-in exact-path invocation passes approval, isolation, reload, and cleanup
+        tests.</li>
+      <li>No public A2A, CLI, package, or persisted RepoYak data shape changes without an
+        explicit accepted change.</li>
+    </ul>
+  </section>
+
+  <section id="open">
+    <h2>12. Open questions</h2>
+    <ul>
+      <li>Which Microsoft Copilot SDK 2.x version is the implementation pin at migration
+        start?</li>
+      <li>Can v2 cold-resume RepoYak's 1.0.28 session identifiers and transcript state?</li>
+      <li>Does the SDK's v2 spawned runtime asset layout remain compatible with RepoYak's
+        single-file and RID package exclusions?</li>
+      <li>Should in-process hosting remain permanently excluded, or receive a later ADR?</li>
+      <li>Does extension path selection require repository trust for all project-owned
+        entrypoints, and what agent configuration controls it?</li>
+      <li>Are package and namespace renames reflected in generated package metadata and
+        existing documentation without changing the RepoYak public command?</li>
+    </ul>
+  </section>
+
+  <section id="references">
+    <h2>13. References</h2>
+    <ul>
+      <li><a href="../../src/RepoYak.Api/RepoYak.Api.csproj">RepoYak package dependency</a>.</li>
+      <li><a href="../../src/RepoYak.Api/SharedCopilotRuntime.cs">Shared runtime integration</a>.</li>
+      <li><a href="../../src/RepoYak.Api/CopilotAgentService.cs">Agent session integration</a>.</li>
+      <li><a href="../../rfcs/published/rfc-0001.html">RFC-0001: RepoYak A2A Agent Host</a>.</li>
+      <li><a href="https://github.com/microsoft/Copilot-SDK">Microsoft Copilot SDK repository</a>.</li>
+      <li><a href="https://github.com/microsoft/copilot-sdk/blob/main/dotnet/README.md">Microsoft Copilot SDK .NET documentation</a>.</li>
+      <li><a href="https://github.com/microsoft/copilot-sdk/blob/main/nodejs/docs/extensions.md">Copilot CLI Extensions documentation</a>.</li>
+      <li><a href="https://www.nuget.org/packages/Microsoft.Copilot.SDK">Microsoft.Copilot.SDK NuGet package</a>.</li>
+      <li><a href="https://www.nuget.org/packages/GitHub.Copilot.SDK">Legacy GitHub.Copilot.SDK NuGet package</a>.</li>
+    </ul>
+  </section>
+
+  <footer>
+    This is a non-normative planning proposal. It does not supersede RFC-0001 or authorize
+    implementation, publication, or session migration.
+  </footer>
+</main>
+</body>
+</html>

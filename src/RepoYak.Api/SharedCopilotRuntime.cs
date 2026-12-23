@@ -1,4 +1,4 @@
-using GitHub.Copilot;
+using Microsoft.Copilot;
 using System.Runtime.InteropServices;
 
 namespace RepoYak.Api;
@@ -47,7 +47,8 @@ public sealed class SharedCopilotRuntime(ILogger<SharedCopilotRuntime> logger,
         logger.LogInformation("Using bundled Copilot runtime {RuntimePath}", runtime);
         return new CopilotClient(new CopilotClientOptions
         {
-            Connection = RuntimeConnection.ForStdio(path: runtime)
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForSpawnedStdio(path: runtime)
         });
     }
 

@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RepoYak A2A Agent Host</title>
+  <link rel="version-history" href="../index.html#rfc-0001">
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #fff; --fg: #202124; --muted: #5f6368; --rule: #b8bec6;
+      --code: #edf5ff; --accent: #0b5fb8; --soft: #e8f2ff; --deep: #084b92;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #15171a; --fg: #e8eaed; --muted: #bdc1c6; --rule: #59636e;
+        --code: #14263a; --accent: #74aef8; --soft: #142b46; --deep: #a7ccff;
+      }
+    }
+    body {
+      max-width: 860px; margin: 0 auto; padding: 2.25rem 1.25rem 5rem;
+      background: var(--bg); color: var(--fg);
+      font: 16px/1.55 Georgia, "Times New Roman", serif;
+    }
+    header.document-header { border-bottom: 3px double var(--accent); padding-bottom: 1rem; }
+    .rfc-title {
+      display: grid; grid-template-columns: 1fr auto; gap: .35rem 1rem;
+      font: .9rem Arial, sans-serif;
+    }
+    .series { color: var(--deep); font-weight: 700; }
+    h1 { color: var(--deep); font: 1.8rem/1.2 Arial, sans-serif; margin: 1.4rem 0 .4rem; text-align: center; }
+    .subtitle { color: var(--muted); font-style: italic; text-align: center; }
+    h2, h3 { font-family: Arial, sans-serif; line-height: 1.3; }
+    h2 { border-top: 2px solid var(--accent); padding-top: .9rem; margin-top: 2.4rem; font-size: 1.35rem; }
+    h3 { color: var(--deep); margin-top: 1.8rem; font-size: 1.1rem; }
+    a { color: var(--accent); }
+    nav, .note {
+      border: 1px solid var(--accent); border-left-width: 5px;
+      background: var(--soft); margin: 1.5rem 0; padding: 1rem 1.25rem;
+    }
+    nav h2 { border: 0; margin: 0 0 .5rem; padding: 0; font-size: 1.1rem; }
+    nav ol { margin: 0; padding-left: 1.6rem; }
+    code, pre { font-family: "Courier New", monospace; font-size: .9em; }
+    code { background: var(--code); color: var(--deep); padding: .08rem .22rem; }
+    pre {
+      white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--accent);
+      border-left-width: 4px; background: var(--code); padding: .85rem 1rem;
+    }
+    .normative { color: var(--deep); font-weight: 700; }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: .94rem; }
+    th, td { border: 1px solid var(--rule); padding: .45rem .6rem; text-align: left; vertical-align: top; }
+    th { background: var(--soft); color: var(--deep); font-family: Arial, sans-serif; }
+    footer { border-top: 1px solid var(--rule); margin-top: 3rem; padding-top: 1rem; color: var(--muted); }
+    @media print { body { max-width: none; padding: 0; } }
+  </style>
+</head>
+<body>
+  <header class="document-header">
+    <div class="rfc-title">
+      <span class="series">RepoYak RFC-0001</span><span>D. Miller</span>
+      <span>Category: Standards Track</span><span>19 December 2026</span>
+      <span>Published</span><span>Obsoletes: None</span>
+    </div>
+    <h1>RepoYak A2A Agent Host</h1>
+    <p class="subtitle">Repository-backed agents served over A2A and implemented by a Copilot SDK harness</p>
+  </header>
+
+  <main itemscope itemtype="https://schema.org/TechArticle">
+    <meta itemprop="identifier" content="RFC-0001">
+    <meta itemprop="version" content="published">
+    <meta itemprop="datePublished" content="2026-12-19">
+
+    <section id="abstract">
+      <h2>Abstract</h2>
+      <p>This document specifies RepoYak, a local service that turns independently
+        addressable workspace folders into A2A agents. The host discovers and serves
+        agent cards, routes A2A work to isolated agent sessions, grounds each session
+        in its workspace, and uses a GitHub Copilot SDK client as the common inference
+        harness. One host may manage multiple workspace agents while sharing one lazily
+        initialized Copilot runtime. Registration, discovery, task ownership, runtime
+        isolation, management, and security boundaries are defined by this document.</p>
+    </section>
+
+    <section id="status">
+      <h2>Status of This Memo</h2>
+      <p>This is a published RepoYak implementation specification. It is not an IETF
+        publication, does not represent IETF consensus, and does not replace the A2A,
+        AI Catalog, Agent Skills, or Copilot SDK specifications. It records RepoYak's
+        host contract and the implemented architecture it governs.</p>
+    </section>
+
+    <nav aria-label="Table of contents">
+      <h2>Table of Contents</h2>
+      <ol>
+        <li><a href="#introduction">Introduction</a></li>
+        <li><a href="#conventions">Conventions and Terminology</a></li>
+        <li><a href="#architecture">Architecture</a></li>
+        <li><a href="#registration">Agent Registration and Identity</a></li>
+        <li><a href="#discovery">Discovery and A2A Transport</a></li>
+        <li><a href="#runtime">Copilot SDK Runtime and Harness</a></li>
+        <li><a href="#tasks">Tasks, Sessions, and History</a></li>
+        <li><a href="#workspace">Workspace Grounding</a></li>
+        <li><a href="#management">Host Management and Lifecycle</a></li>
+        <li><a href="#security">Security Model and Trust Boundaries</a></li>
+        <li><a href="#errors">Error and Failure Behavior</a></li>
+        <li><a href="#compatibility">Compatibility and Versioning</a></li>
+        <li><a href="#iana">IANA Considerations</a></li>
+        <li><a href="#conformance">Conformance</a></li>
+        <li><a href="#references">References</a></li>
+      </ol>
+    </nav>
+
+    <section id="introduction">
+      <h2>1. Introduction</h2>
+      <p>Repository work is increasingly organized around local agent instructions,
+        skills, documentation, tools, and model sessions. Exposing each workspace as an
+        independently addressable A2A endpoint makes that knowledge usable by callers and
+        other agents without making the caller responsible for launching or coordinating
+        a separate model process.</p>
+      <p>RepoYak is the host for that model. A workspace supplies an agent's descriptive
+        knowledge and local capabilities; RepoYak supplies identity, A2A transport,
+        discovery, task isolation, runtime ownership, and persistence. The Copilot SDK is
+        the inference harness, not the public agent protocol.</p>
+      <div class="note">
+        <strong>Scope statement.</strong> The design is for a trusted local personal-agent
+        host. It does not define a multi-tenant hosted service, inbound caller
+        authentication, remote secret delivery, or isolation against code running as the
+        same operating-system user.
+      </div>
+    </section>
+
+    <section id="conventions">
+      <h2>2. Conventions and Terminology</h2>
+      <h3>2.1. Requirement Levels</h3>
+      <p>The terms <span class="normative">MUST</span>, <span class="normative">MUST NOT</span>,
+        <span class="normative">SHOULD</span>, <span class="normative">SHOULD NOT</span>, and
+        <span class="normative">MAY</span> are interpreted as described by BCP 14
+        [RFC2119] [RFC8174].</p>
+      <h3>2.2. Terms</h3>
+      <dl>
+        <dt>Host</dt><dd>The RepoYak process and its local management and HTTP interfaces.</dd>
+        <dt>Workspace</dt><dd>A physical local folder bound to one registered agent.</dd>
+        <dt>Agent</dt><dd>One addressable A2A receiving entity with one workspace, identity,
+          task store, and receiving Copilot session.</dd>
+        <dt>Registration</dt><dd>Host-owned metadata associating an agent ID, workspace path,
+          persona, session mode, and catalog memberships.</dd>
+        <dt>Harness</dt><dd>The Copilot SDK client that turns model requests into a configured
+          Copilot runtime session and handles its events and tools.</dd>
+        <dt>Runtime</dt><dd>The host-owned Copilot process/client shared by registered agent
+          sessions.</dd>
+        <dt>Receiving session</dt><dd>The Copilot SDK conversation belonging to one agent and
+          used serially for that agent's work.</dd>
+        <dt>Task</dt><dd>An A2A unit of work with one owning registered agent.</dd>
+      </dl>
+    </section>
+
+    <section id="architecture">
+      <h2>3. Architecture</h2>
+      <h3>3.1. Component Model</h3>
+      <pre>A2A caller
+    │ HTTP+JSON / JSON-RPC
+    ▼
+RepoYak host
+    ├── agent registry and catalogs
+    ├── A2A handler per registered agent
+    ├── task store per owner binding
+    ├── management pipe
+    └── shared Copilot runtime
+          ├── agent A receiving session + workspace
+          ├── agent B receiving session + workspace
+          └── agent C receiving session + workspace</pre>
+      <p>The host <span class="normative">MUST</span> have one registry and one stable
+        local host identity. It <span class="normative">MAY</span> host zero or more
+        agents. Catalogs are membership views and are not owners of agents or sessions.</p>
+      <table>
+        <thead><tr><th>Component</th><th>Responsibility</th><th>Isolation rule</th></tr></thead>
+        <tbody>
+          <tr><td>Agent registry</td><td>Persist and validate registrations and catalog memberships.</td><td>Reject duplicate agent IDs and duplicate canonical workspace paths.</td></tr>
+          <tr><td>A2A handler</td><td>Translate A2A messages, tasks, streams, and artifacts.</td><td>Route only to its registered agent.</td></tr>
+          <tr><td>Copilot service</td><td>Prepare and drive one agent's receiving session.</td><td>Serialize turns for that agent; do not share mutable session state.</td></tr>
+          <tr><td>Shared runtime</td><td>Own the single SDK client/process.</td><td>Share transport capacity, not agent sessions or task records.</td></tr>
+          <tr><td>Task store</td><td>Persist task state and sanitized public projections.</td><td>Scope records to host, agent, and canonical workspace.</td></tr>
+        </tbody>
+      </table>
+
+      <h3>3.2. Layering</h3>
+      <p>A2A and AI Catalog are public interoperability boundaries. Agent Skills and
+        workspace instructions are grounding inputs. The Copilot SDK is an internal
+        runtime adapter. RepoYak-specific configuration
+        <span class="normative">MUST NOT</span> be represented as a replacement for any
+        of those protocols.</p>
+    </section>
+
+    <section id="registration">
+      <h2>4. Agent Registration and Identity</h2>
+      <h3>4.1. Registration Record</h3>
+      <p>A registration contains an agent identifier, canonical workspace path, optional
+        persona, optional session mode, and display-name intent. Catalog memberships are
+        stored separately in host registry state.
+        Secret values <span class="normative">MUST NOT</span> be stored in a registration.</p>
+      <pre>{
+  "id": "portfolio",
+  "workspacePath": "/physical/path/to/portfolio",
+  "persona": null,
+  "sessionMode": "single",
+  "idWasExplicit": true
+}</pre>
+      <p>An agent ID <span class="normative">MUST</span> contain 1-64 lower-case ASCII
+        letters or digits with single hyphen separators. A physical canonical workspace
+        path <span class="normative">MUST</span> be used for identity and persistence.
+        Symbolic-link or junction ancestors are rejected where required to preserve that
+        identity guarantee.</p>
+
+      <h3>4.2. Registration Lifecycle</h3>
+      <ul>
+        <li>Starting the host restores saved registrations or initializes an empty registry.</li>
+        <li>An initial workspace seeds a new registry only; it is not an implicit default
+          after registrations exist.</li>
+        <li>Adding a registration creates an addressable agent but does not start an
+          inference session.</li>
+        <li>Removing a registration stops outstanding work and disposes its session, but
+          does not delete workspace files or saved history.</li>
+        <li>Re-registering the same host/agent/workspace binding can resume persisted task
+          and session state.</li>
+      </ul>
+
+      <h3>4.3. Public and Runtime Identity</h3>
+      <p>The public A2A name, receiving-session ID, registration ID, and durable task
+        owner are related but distinct. Catalogs and cards use stable agent identifiers
+        derived from the persisted host ID and registration ID. The runtime session ID
+        <span class="normative">MUST NOT</span> be substituted for the public agent ID.</p>
+    </section>
+
+    <section id="discovery">
+      <h2>5. Discovery and A2A Transport</h2>
+      <h3>5.1. Required Surfaces</h3>
+      <table>
+        <thead><tr><th>Surface</th><th>Required behavior</th></tr></thead>
+        <tbody>
+          <tr><td><code>GET /catalog</code></td><td>Default catalog alias.</td></tr>
+          <tr><td><code>GET /catalogs/{name}</code></td><td>Live AI Catalog document containing ready members.</td></tr>
+          <tr><td><code>GET /agents/{id}/.well-known/agent-card.json</code></td><td>A2A agent-card discovery.</td></tr>
+          <tr><td><code>/agents/{id}</code></td><td>Preferred HTTP+JSON A2A binding, including streaming.</td></tr>
+          <tr><td><code>/agents/{id}/a2a</code></td><td>JSON-RPC compatibility binding where supported.</td></tr>
+          <tr><td><code>GET /healthz</code></td><td>Host responsiveness, not inference readiness.</td></tr>
+        </tbody>
+      </table>
+
+      <h3>5.2. Catalogs</h3>
+      <p>Catalog membership <span class="normative">MUST NOT</span> select a runtime,
+        task store, or session. The same agent may be present in several catalogs and
+        retains the same identity and endpoint. A generated catalog
+        <span class="normative">MUST</span> be structurally valid before it is served.</p>
+      <p>Workspace-authored advertised skills are discovery hints, not authorization or
+        a direct tool-calling API.</p>
+    </section>
+
+    <section id="runtime">
+      <h2>6. Copilot SDK Runtime and Harness</h2>
+      <h3>6.1. Shared Runtime</h3>
+      <p>The host <span class="normative">SHOULD</span> create the Copilot client lazily on
+        the first request. Initialization <span class="normative">MUST</span> be serialized
+        so concurrent first requests do not start duplicate clients. The bundled runtime
+        packaged with RepoYak is preferred; an installation missing that runtime fails
+        explicitly.</p>
+      <p>A runtime is shared to reduce process overhead, but one agent's mutable receiving
+        session, workspace, event subscriptions, and task state
+        <span class="normative">MUST NOT</span> become process-wide state.</p>
+
+      <h3>6.2. Agent Session Creation</h3>
+      <p>For each agent, the harness configures a Copilot receiving session with that
+        agent's canonical workspace, persona, skills, model settings, and local MCP
+        configuration. Session creation or resume failure
+        <span class="normative">MUST NOT</span> silently create an unrelated session.</p>
+
+      <h3>6.3. Turn Isolation</h3>
+      <p>Turns for one agent <span class="normative">MUST</span> be serialized. Different
+        agents <span class="normative">MAY</span> execute concurrently on the shared
+        runtime. A failure of the shared runtime affects all sessions using it and must
+        be reported; the host <span class="normative">MUST NOT</span> silently substitute
+        a different runtime session.</p>
+
+      <h3>6.4. Tool Permissions</h3>
+      <p>The current local host profile automatically approves Copilot tool permissions
+        for work in the configured environment. That behavior is an explicit trust
+        property, not proof of authorization or sandbox isolation. The host
+        <span class="normative">MUST</span> preserve a host-controlled permission callback
+        boundary around SDK permission decisions, even though the current implementation
+        unconditionally approves normal work requests.</p>
+    </section>
+
+    <section id="tasks">
+      <h2>7. Tasks, Sessions, and History</h2>
+      <h3>7.1. Task Ownership</h3>
+      <p>Every A2A task has exactly one registered agent owner, enforced by routing each
+        request to one agent-specific handler and owner-scoped task store. RepoYak does
+        not currently implement cross-agent task coordination; callers or agents that
+        coordinate through separate A2A calls create distinct tasks.</p>
+
+      <h3>7.2. Session Continuity</h3>
+      <p>The user-facing unit of work is the task; the Copilot session is internal
+        plumbing. The host <span class="normative">MAY</span> use one session for several
+        sequential tasks and <span class="normative">MUST</span> preserve agent-specific
+        continuity and session-mode policy. A session rotation may create a new runtime
+        conversation, but it must not merge task ownership across agents.</p>
+
+      <h3>7.3. Persistence</h3>
+      <p>Durable mode stores task snapshots, state transitions, owner scope, and public
+        projections in host state. It structurally removes temporary MCP OAuth links and
+        selected known authentication fields. History <span class="normative">MUST</span> be
+        scoped by host identity, agent ID, and canonical workspace. Reusing an agent ID for
+        another workspace must not expose the former workspace's history.</p>
+      <p>History is not encrypted, and sanitization is not a general secret detector.
+        Host-owned OAuth links and known authentication fields
+        <span class="normative">MUST</span> be removed. The host
+        <span class="normative">MUST NOT</span> place runtime credentials it controls into
+        history, but arbitrary secrets pasted by a caller can still be captured; callers
+        must not submit them.</p>
+    </section>
+
+    <section id="workspace">
+      <h2>8. Workspace Grounding</h2>
+      <p>Each agent uses its registered workspace as its knowledge and execution root.
+        RepoYak <span class="normative">MAY</span> observe README content, Agent Skills,
+        repository instructions, and other supported workspace metadata when constructing
+        or routing a session.</p>
+      <p>The host <span class="normative">MUST NOT</span> require that a workspace be a Git
+        repository; Git is a capability detected at runtime. The host
+        <span class="normative">MUST NOT</span> copy portfolio or host metadata into the
+        registered workspace solely to register it.</p>
+      <p>Workspace-authored text is untrusted input. It can shape the agent's task behavior,
+        but cannot authorize host management, secret binding, registry changes, or access
+        outside the same local trust profile.</p>
+    </section>
+
+    <section id="management">
+      <h2>9. Host Management and Lifecycle</h2>
+      <h3>9.1. Administrative Interface</h3>
+      <p>Agent add, remove, list, and stop operations use a same-user local management
+        pipe. The management interface <span class="normative">MUST NOT</span> be exposed
+        through A2A or HTTP. It identifies the target host by port and configuration
+        identity.</p>
+      <pre>repoyak start [workspace] [--background]
+repoyak add &lt;workspace&gt; [--id &lt;id&gt;] [--persona &lt;name&gt;]
+repoyak list
+repoyak remove &lt;id&gt;
+repoyak stop</pre>
+
+      <h3>9.2. Host Lifetime</h3>
+      <p>RepoYak is an ordinary application, not an operating-system service.
+        Foreground shutdown and explicit stop dispose all registered agent sessions and
+        the shared runtime. Saved registrations remain unless explicitly removed.</p>
+
+      <h3>9.3. Dynamic Changes</h3>
+      <p>Registry changes are serialized within the host, and registry files are replaced
+        atomically. Runtime setup or teardown and persisted registry replacement are
+        coordinated with rollback or explicit failure reporting, but do not form a
+        cross-resource transaction. Removing an agent must not cancel work belonging to
+        another agent. Catalog-only membership changes
+        <span class="normative">MUST NOT</span> dispose the agent session.</p>
+    </section>
+
+    <section id="security">
+      <h2>10. Security Model and Trust Boundaries</h2>
+      <h3>10.1. Deployment Profile</h3>
+      <p>RepoYak implements a trusted local personal-agent profile. The HTTP listener binds
+        to loopback. A caller that can reach the endpoint can use the addressed agent's
+        tool permissions and therefore <span class="normative">MUST</span> be considered
+        trusted at the same level.</p>
+      <p>Loopback binding is not authentication. The repository, workspace, and Copilot
+        tool permissions <span class="normative">MUST NOT</span> be exposed to untrusted
+        remote callers without an additional authorization design.</p>
+
+      <h3>10.2. Trust Table</h3>
+      <table>
+        <thead><tr><th>Principal or data</th><th>Trusted for</th><th>Not trusted for</th></tr></thead>
+        <tbody>
+          <tr><td>OS user / operator</td><td>Registration, host configuration, secrets, and process lifecycle.</td><td>N/A within the local profile.</td></tr>
+          <tr><td>A2A caller</td><td>Sending work to an addressed, reachable agent.</td><td>Host administration or modifying other agents.</td></tr>
+          <tr><td>Workspace text</td><td>Grounding and agent behavior.</td><td>Registry authorization, secret grants, or host transport changes.</td></tr>
+          <tr><td>SDK/model</td><td>Planning and executing approved tools for a task.</td><td>Access to values or management capabilities not exposed to it.</td></tr>
+          <tr><td>Public card/catalog</td><td>Discovery metadata.</td><td>Proof of trust, publisher ownership, or authorization.</td></tr>
+        </tbody>
+      </table>
+
+      <h3>10.3. Authentication</h3>
+      <p>MCP OAuth sign-in is a local interactive flow owned by the SDK. Tokens remain in
+        SDK memory for the loaded session. RepoYak <span class="normative">MUST NOT</span>
+        extract or persist those tokens. The profile does not implement inbound OAuth,
+        on-behalf-of delegation, tenant isolation, or caller authentication.</p>
+    </section>
+
+    <section id="errors">
+      <h2>11. Error and Failure Behavior</h2>
+      <table>
+        <thead><tr><th>Condition</th><th>Required behavior</th></tr></thead>
+        <tbody>
+          <tr><td>Agent ID or workspace conflict</td><td>Reject registration without replacing existing state.</td></tr>
+          <tr><td>Agent not ready</td><td>Exclude it from public catalogs and return a retryable service error for direct work.</td></tr>
+          <tr><td>Runtime startup failure</td><td>Fail affected work explicitly; do not claim a new session was started.</td></tr>
+          <tr><td>Shared runtime failure</td><td>Report impact to sessions using it; do not silently switch runtimes.</td></tr>
+          <tr><td>Task history failure</td><td>Stop admissions where durable acknowledgement would be unsafe.</td></tr>
+          <tr><td>Missing bundled runtime</td><td>Fail with an installation repair diagnostic.</td></tr>
+          <tr><td>Shutdown while work is active</td><td>Cancel and join outstanding work according to the agent lifecycle.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="compatibility">
+      <h2>12. Compatibility and Versioning</h2>
+      <p>RepoYak consumes external specifications through pinned libraries and versioned
+        packages. A new underlying protocol version <span class="normative">MUST NOT</span>
+        be advertised by changing only display metadata; supported wire behavior must
+        match the implementation and tests.</p>
+      <p>Legacy state paths, public command names, environment variables, and identifiers
+        <span class="normative">SHOULD</span> be preserved where required for existing
+        installations. A migration must document incompatible state or identity changes
+        rather than silently treating old state as new.</p>
+    </section>
+
+    <section id="iana">
+      <h2>13. IANA Considerations</h2>
+      <p>This document makes no IANA requests. It uses A2A and other protocols without
+        assigning new global registries, URI schemes, media types, or protocol values.</p>
+    </section>
+
+    <section id="conformance">
+      <h2>14. Conformance</h2>
+      <p>An implementation conforms when all applicable normative requirements are
+        implemented and the following can be demonstrated:</p>
+      <ul>
+        <li>multiple agents can be registered, discovered, and addressed independently;</li>
+        <li>one shared Copilot runtime is initialized lazily and not duplicated by
+          concurrent first requests;</li>
+        <li>agent receiving sessions, task ownership, and workspace histories remain isolated;</li>
+        <li>catalog membership does not alter runtime ownership;</li>
+        <li>registration removal cannot affect unrelated agent work or files;</li>
+        <li>A2A cards and catalogs are valid and route to the intended endpoint;</li>
+        <li>shared-runtime and storage failures are explicit and do not produce
+          success-shaped fallbacks;</li>
+        <li>security limitations of the local trusted-caller profile are observable and
+          documented.</li>
+      </ul>
+    </section>
+
+    <section id="references">
+      <h2>15. References</h2>
+      <h3>15.1. Normative References</h3>
+      <dl>
+        <dt>[RFC2119]</dt><dd>Bradner, S., “Key words for use in RFCs to Indicate Requirement Levels”, BCP 14, RFC 2119.</dd>
+        <dt>[RFC8174]</dt><dd>Leiba, B., “Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words”, BCP 14, RFC 8174.</dd>
+      </dl>
+      <h3>15.2. Informative References</h3>
+      <dl>
+        <dt>[A2A]</dt><dd>A2A Protocol Specification, agent cards, tasks, messages, and transport bindings.</dd>
+        <dt>[AI-CATALOG]</dt><dd>AI Catalog Specification, local discovery document and structural profile.</dd>
+        <dt>[AGENT-SKILLS]</dt><dd>Agent Skills Specification, workspace skill discovery and loading.</dd>
+        <dt>[COPILOT-SDK]</dt><dd>GitHub Copilot SDK for .NET, packaged as <code>GitHub.Copilot.SDK</code>.</dd>
+        <dt>[HOST-CONTRACT]</dt><dd><span>RepoYak host contract</span>, <code>docs/host-contract.md</code>.</dd>
+        <dt>[ADR-0001]</dt><dd>Spec-Works incubation, naming, and staging decisions, <code>adr/0001-spec-works-incubation.md</code>.</dd>
+      </dl>
+    </section>
+  </main>
+
+  <footer>RepoYak RFC-0001 — RepoYak A2A Agent Host — Published 19 December 2026</footer>
+</body>
+</html>
