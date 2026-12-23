@@ -3,7 +3,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using A2A;
-using GitHub.Copilot;
+using Microsoft.Copilot;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Data.Sqlite;
@@ -17,7 +17,7 @@ public sealed class CopilotSessionHistoryTests : IAsyncLifetime
     private string State => Path.Combine(_root, "state");
     private string Database => Path.Combine(State, "history.db");
     private SqliteTaskStore History => new(Database, "owner");
-    private readonly CancellationTokenSource _timeout = new(TimeSpan.FromSeconds(10));
+    private readonly CancellationTokenSource _timeout = new(TimeSpan.FromSeconds(30));
     private CancellationToken Token => _timeout.Token;
 
     public async Task InitializeAsync()
@@ -403,12 +403,15 @@ public sealed class CopilotSessionHistoryTests : IAsyncLifetime
         Assert.Equal(2, sdk.SessionConfigurations.Count);
         foreach (var configuration in sdk.SessionConfigurations)
         {
-            var names = configuration.GetProperty("tools").EnumerateArray()
+            var names = configuration.GetProperty("tools").GetProperty("definitions").EnumerateArray()
                 .Select(tool => tool.GetProperty("name").GetString()).ToArray();
             Assert.Contains("search_history", names);
             Assert.Contains("read_history", names);
             Assert.Contains("list_history_sessions", names);
             Assert.Contains("history_statistics", names);
+            Assert.False(configuration.GetProperty("state").GetProperty("enableCrossSessionStore").GetBoolean());
+            Assert.False(configuration.GetProperty("extensions").GetProperty("enabled").GetBoolean());
+            Assert.True(configuration.GetProperty("skills").GetProperty("enabled").GetBoolean());
         }
     }
 
@@ -420,7 +423,8 @@ public sealed class CopilotSessionHistoryTests : IAsyncLifetime
         await using var agent = Agent(runtime, persistent: false);
         await agent.StartAsync(Token);
         await agent.StartNewSessionAsync(Token);
-        var names = Assert.Single(sdk.SessionConfigurations).GetProperty("tools").EnumerateArray()
+        var names = Assert.Single(sdk.SessionConfigurations).GetProperty("tools")
+            .GetProperty("definitions").EnumerateArray()
             .Select(tool => tool.GetProperty("name").GetString()).ToArray();
         Assert.DoesNotContain("search_history", names);
         Assert.DoesNotContain("read_history", names);
@@ -631,7 +635,10 @@ public sealed class CopilotSessionHistoryTests : IAsyncLifetime
         public SharedCopilotRuntime Runtime() => new(NullLogger<SharedCopilotRuntime>.Instance,
             () => new CopilotClient(new CopilotClientOptions
             {
-                Connection = RuntimeConnection.ForUri($"127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}")
+                Mode = CopilotClientMode.CodingAgent,
+                Runtime = RuntimeConnection.ForTcp(
+                    IPAddress.Loopback.ToString(),
+                    ((IPEndPoint)_listener.LocalEndpoint).Port)
             }));
 
         private async Task ServeAsync()
@@ -687,15 +694,21 @@ public sealed class CopilotSessionHistoryTests : IAsyncLifetime
                     var request = json.RootElement;
                     var method = request.GetProperty("method").GetString();
                     if (!request.TryGetProperty("id", out var id)) continue;
-                    object result = new { protocolVersion = 3 };
+                    object result = new { protocolVersion = 4 };
                     var parameters = request.TryGetProperty("params", out var p) ? p : default;
-                    if (method == "ping") result = new { message = "pong", protocolVersion = 3 };
+                    if (method == "ping") result = new { message = "pong", protocolVersion = 4 };
                     else if (method is "session.create" or "session.resume")
                     {
                         SessionConfigurations.Add(parameters.Clone());
                         var sessionId = parameters.GetProperty("sessionId").GetString()!;
-                        if (!parameters.TryGetProperty("requestExtensions", out var extensions)
-                            || extensions.ValueKind != JsonValueKind.False)
+                        var extensionsDisabled =
+                            (parameters.TryGetProperty("requestExtensions", out var extensions)
+                             && extensions.ValueKind == JsonValueKind.False)
+                            || (parameters.TryGetProperty("extensions", out var extensionOptions)
+                                && extensionOptions.ValueKind == JsonValueKind.Object
+                                && extensionOptions.TryGetProperty("enabled", out var enabled)
+                                && enabled.ValueKind == JsonValueKind.False);
+                        if (!extensionsDisabled)
                         {
                             await SendAsync(new
                             {

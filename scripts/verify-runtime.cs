@@ -1,7 +1,7 @@
 #:project ../src/RepoYak.Api/RepoYak.Api.csproj
 #:property PublishAot=false
 
-using GitHub.Copilot;
+using Microsoft.Copilot;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
@@ -21,9 +21,8 @@ using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
 await using (var client = new CopilotClient(new CopilotClientOptions
 {
     Mode = CopilotClientMode.Empty,
-    BaseDirectory = stateDirectory,
-    UseLoggedInUser = false,
-    Connection = RuntimeConnection.ForStdio(path: runtimePath)
+    GitHub = new() { UseLoggedInUser = false },
+    Runtime = CreateRuntimeConnection(runtimePath, stateDirectory)
 }))
 {
     await client.StartAsync(timeout.Token);
@@ -34,56 +33,62 @@ await using (var client = new CopilotClient(new CopilotClientOptions
     }
     Console.WriteLine($"Packaged runtime SDK handshake succeeded (protocol {response.ProtocolVersion}).");
     var inputReceived = false;
-    await using var inputSession = await client.CreateSessionAsync(new SessionConfig
+    await using var inputSession = await client.CreateSessionAsync(new CreateSessionOptions
     {
-        AvailableTools = ["ask_user"],
-        OnPermissionRequest = PermissionHandler.ApproveAll,
-        OnUserInputRequest = (request, _) =>
+        Tools = new() { AvailableTools = ["ask_user"] },
+        Permissions = new() { OnRequest = PermissionHandler.ApproveAll },
+        Interaction = new()
         {
-            if (request.Question != "Choose a color." || request.Choices?.Contains("blue") != true)
+            OnUserInputRequest = (request, _) =>
             {
-                throw new InvalidOperationException("Unexpected packaged SDK user-input request.");
+                if (request.Question != "Choose a color." || request.Choices?.Contains("blue") != true)
+                {
+                    throw new InvalidOperationException("Unexpected packaged SDK user-input request.");
+                }
+                inputReceived = true;
+                return Task.FromResult(new UserInputResponse { Answer = "blue", WasFreeform = false });
             }
-            inputReceived = true;
-            return Task.FromResult(new UserInputResponse { Answer = "blue", WasFreeform = false });
         }
     }, timeout.Token);
-#pragma warning disable GHCP001
+#pragma warning disable MCPSDK001
     await inputSession.Rpc.Tools.ExecuteAsync("ask_user", JsonSerializer.SerializeToElement(new
     {
         question = "Choose a color.",
         choices = new[] { "red", "blue" },
         allowFreeform = false
     }), cancellationToken: timeout.Token);
-#pragma warning restore GHCP001
+#pragma warning restore MCPSDK001
     if (!inputReceived)
     {
         throw new InvalidOperationException("The packaged SDK did not invoke its user-input callback.");
     }
     Console.WriteLine("Packaged SDK user-input callback succeeded without inference.");
     var formReceived = false;
-    await using var formSession = await client.CreateSessionAsync(new SessionConfig
+    await using var formSession = await client.CreateSessionAsync(new CreateSessionOptions
     {
-        AvailableTools = ["ask_user"],
-        OnPermissionRequest = PermissionHandler.ApproveAll,
-        AskUserVariant = AskUserVariant.Elicitation,
-        OnElicitationRequest = request =>
+        Tools = new() { AvailableTools = ["ask_user"] },
+        Permissions = new() { OnRequest = PermissionHandler.ApproveAll },
+        Interaction = new()
         {
-            if (request.Message != "Choose a color." || request.RequestedSchema is null)
+            AskUserVariant = AskUserVariant.Elicitation,
+            OnElicitationRequest = request =>
             {
-                throw new InvalidOperationException("Unexpected packaged SDK elicitation request.");
+                if (request.Message != "Choose a color." || request.RequestedSchema is null)
+                {
+                    throw new InvalidOperationException("Unexpected packaged SDK elicitation request.");
+                }
+                formReceived = true;
+                return Task.FromResult(new ElicitationResult
+                {
+#pragma warning disable MCPSDK001
+                    Action = Microsoft.Copilot.Rpc.UIElicitationResponseAction.Accept,
+#pragma warning restore MCPSDK001
+                    Content = new Dictionary<string, object> { ["color"] = "blue" }
+                });
             }
-            formReceived = true;
-            return Task.FromResult(new ElicitationResult
-            {
-#pragma warning disable GHCP001
-                Action = GitHub.Copilot.Rpc.UIElicitationResponseAction.Accept,
-#pragma warning restore GHCP001
-                Content = new Dictionary<string, object> { ["color"] = "blue" }
-            });
         }
     }, timeout.Token);
-#pragma warning disable GHCP001
+#pragma warning disable MCPSDK001
     await formSession.Rpc.Tools.ExecuteAsync("ask_user", JsonSerializer.SerializeToElement(new
     {
         message = "Choose a color.",
@@ -94,7 +99,7 @@ await using (var client = new CopilotClient(new CopilotClientOptions
             required = new[] { "color" }
         }
     }), cancellationToken: timeout.Token);
-#pragma warning restore GHCP001
+#pragma warning restore MCPSDK001
     if (!formReceived)
     {
         throw new InvalidOperationException("The packaged SDK did not invoke its elicitation callback.");
@@ -107,13 +112,13 @@ await using (var client = new CopilotClient(new CopilotClientOptions
         new AgentRegistration("recall-check", stateDirectory), timeout.Token);
     var history = new SqliteTaskStore(historyPath, "recall-check");
     var historyTools = new SessionHistoryTools(history, new HistoryQueryPolicy("UTC")).Create();
-    await using var historySession = await client.CreateSessionAsync(new SessionConfig
+    await using var historySession = await client.CreateSessionAsync(new CreateSessionOptions
     {
-        Tools = [.. historyTools], AvailableTools = historyTools.Select(tool => tool.Name).ToList(),
-        OnPermissionRequest = PermissionHandler.ApproveAll,
-#pragma warning disable GHCP001
-        RequestExtensions = false
-#pragma warning restore GHCP001
+        Tools = new() { Definitions = [.. historyTools], AvailableTools = historyTools.Select(tool => tool.Name).ToList() },
+        Permissions = new() { OnRequest = PermissionHandler.ApproveAll },
+#pragma warning disable MCPSDK001
+        Extensions = new() { Enabled = false }
+#pragma warning restore MCPSDK001
     }, timeout.Token);
     var physical = await history.PrepareSessionAsync(historySession.SessionId, "native-tool-check", timeout.Token);
     await history.ActivateSessionAsync(physical.Key, timeout.Token);
@@ -141,10 +146,10 @@ await using (var client = new CopilotClient(new CopilotClientOptions
         ("recall_daily_memories", new { fromDate = today, toDate = today }, "Native daily memory")
     })
     {
-#pragma warning disable GHCP001
+#pragma warning disable MCPSDK001
         var result = await historySession.Rpc.Tools.ExecuteAsync(name, JsonSerializer.SerializeToElement(arguments),
             cancellationToken: timeout.Token);
-#pragma warning restore GHCP001
+#pragma warning restore MCPSDK001
         if (!JsonSerializer.Serialize(result).Contains(evidence, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException($"Packaged SDK history tool {name} did not return expected evidence.");
     }
@@ -157,18 +162,22 @@ await File.WriteAllTextAsync(Path.Combine(extensionProfile, "settings.json"), ""
 await File.WriteAllTextAsync(Path.Combine(extensionProfile, "config.json"), "{}");
 await using (var extensionClient = new CopilotClient(new CopilotClientOptions
 {
-    Mode = CopilotClientMode.Empty, BaseDirectory = extensionProfile, UseLoggedInUser = false,
-    Connection = RuntimeConnection.ForStdio(path: runtimePath)
+    Mode = CopilotClientMode.Empty,
+    GitHub = new() { UseLoggedInUser = false },
+    Runtime = CreateRuntimeConnection(runtimePath, extensionProfile)
 }))
 {
     await extensionClient.StartAsync(timeout.Token);
-    SessionConfig ConfigureExtensions(bool requested) => new()
+    CreateSessionOptions ConfigureExtensions(bool requested) => new()
     {
-        AvailableTools = [], OnPermissionRequest = PermissionHandler.ApproveAll,
-        WorkingDirectory = extensionProfile, EnableConfigDiscovery = false, EnableExperimentalMode = true,
-#pragma warning disable GHCP001
-        RequestExtensions = requested
-#pragma warning restore GHCP001
+        Tools = new() { AvailableTools = [] },
+        Permissions = new() { OnRequest = PermissionHandler.ApproveAll },
+        WorkingDirectory = extensionProfile,
+        EnableConfigDiscovery = false,
+        Experiments = new() { EnableExperimentalMode = true },
+#pragma warning disable MCPSDK001
+        Extensions = new() { Enabled = requested }
+#pragma warning restore MCPSDK001
     };
     var rejectedExtensions = false;
     try
@@ -176,7 +185,7 @@ await using (var extensionClient = new CopilotClient(new CopilotClientOptions
         await using var unsupported = await extensionClient.CreateSessionAsync(ConfigureExtensions(true), timeout.Token);
     }
     catch (Exception exception) when (exception.ToString().Contains(
-        "extensionSdkPath is required when standalone extensions are requested", StringComparison.Ordinal))
+        "sdkPath is required when standalone extensions are requested", StringComparison.Ordinal))
     {
         rejectedExtensions = true;
     }
@@ -436,6 +445,13 @@ finally
         Console.Error.WriteLine(await stdout);
         Console.Error.WriteLine(await stderr);
     }
+}
+
+static RuntimeConnection CreateRuntimeConnection(string runtimePath, string baseDirectory)
+{
+    var runtime = RuntimeConnection.ForSpawnedStdio(path: runtimePath);
+    runtime.BaseDirectory = baseDirectory;
+    return runtime;
 }
 
 async Task<string> RunCommandAsync(params string[] arguments)
