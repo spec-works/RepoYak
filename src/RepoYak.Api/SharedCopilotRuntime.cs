@@ -43,27 +43,37 @@ public sealed class SharedCopilotRuntime(ILogger<SharedCopilotRuntime> logger,
 
     private CopilotClient CreateClient()
     {
-        var options = new CopilotClientOptions { Mode = CopilotClientMode.CodingAgent };
-        var transport = Environment.GetEnvironmentVariable("COPILOT_SDK_DEFAULT_CONNECTION");
-        var explicitRuntime = Environment.GetEnvironmentVariable("COPILOT_CLI_PATH");
-        if (string.IsNullOrEmpty(explicitRuntime)
-            && (string.IsNullOrEmpty(transport) || transport.Equals("stdio", StringComparison.OrdinalIgnoreCase)))
+        var runtime = ResolveBundledRuntimePath();
+        logger.LogInformation("Using bundled Copilot runtime {RuntimePath}", runtime);
+        return new CopilotClient(new CopilotClientOptions
         {
-            var relativePath = Path.Combine("runtimes", RuntimeInformation.RuntimeIdentifier,
-                "native", OperatingSystem.IsWindows() ? "copilot.exe" : "copilot");
-            // Full-content single-file extraction also relocates AppContext.BaseDirectory.
-            var runtime = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory, relativePath);
-            if (!File.Exists(runtime)) runtime = Path.Combine(AppContext.BaseDirectory, relativePath);
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForSpawnedStdio(path: runtime)
+        });
+    }
+
+    internal static string ResolveBundledRuntimePath(
+        string? processPath = null, string? baseDirectory = null)
+    {
+        var relativePath = Path.Combine("runtimes", RuntimeInformation.RuntimeIdentifier,
+            "native", OperatingSystem.IsWindows() ? "copilot.exe" : "copilot");
+        var roots = new[]
+        {
+            Path.GetDirectoryName(processPath ?? Environment.ProcessPath) ?? baseDirectory ?? AppContext.BaseDirectory,
+            baseDirectory ?? AppContext.BaseDirectory
+        };
+        foreach (var root in roots.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var runtime = Path.Combine(root, relativePath);
             if (File.Exists(runtime))
             {
-                logger.LogInformation("Using bundled Copilot runtime {RuntimePath}", runtime);
-                options.Runtime = RuntimeConnection.ForSpawnedStdio(path: runtime);
+                return Path.GetFullPath(runtime);
             }
         }
-        options.Runtime ??= transport?.Equals("inprocess", StringComparison.OrdinalIgnoreCase) == true
-            ? RuntimeConnection.ForInProcess()
-            : RuntimeConnection.ForSpawnedStdio(path: explicitRuntime);
-        return new CopilotClient(options);
+        throw new FileNotFoundException(
+            $"The bundled Copilot runtime is missing from this RepoYak installation for "
+            + $"{RuntimeInformation.RuntimeIdentifier}. Restore the complete package and retry.",
+            relativePath);
     }
 
     public async ValueTask DisposeAsync()
