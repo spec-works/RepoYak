@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RepoYak Workflow DSL</title>
+  <link rel="version-history" href="../index.html#draft-repoyak-dsl">
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #fff; --fg: #202124; --muted: #5f6368; --rule: #b8bec6;
+      --box: #f7f8fa; --code: #edf5ff; --link: #0759b7;
+      --accent: #0b5fb8; --accent-soft: #e8f2ff; --accent-deep: #084b92;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #15171a; --fg: #e8eaed; --muted: #bdc1c6; --rule: #59636e;
+        --box: #192330; --code: #14263a; --link: #8ab4f8;
+        --accent: #74aef8; --accent-soft: #142b46; --accent-deep: #a7ccff;
+      }
+    }
+    html { scroll-behavior: smooth; }
+    body {
+      max-width: 860px; margin: 0 auto; padding: 2.25rem 1.25rem 5rem;
+      background: var(--bg); color: var(--fg); font: 16px/1.55 Georgia, "Times New Roman", serif;
+    }
+    header.document-header { border-bottom: 3px double var(--accent); padding-bottom: 1rem; margin-bottom: 1.5rem; }
+    .rfc-title {
+      display: grid; grid-template-columns: 1fr auto; gap: .35rem 1rem;
+      font-family: Arial, sans-serif; font-size: .9rem;
+    }
+    .rfc-title .series { color: var(--accent-deep); font-weight: 700; }
+    h1 {
+      font-family: Arial, sans-serif; font-size: 1.8rem; line-height: 1.2;
+      margin: 1.4rem 0 .4rem; color: var(--accent-deep); text-align: center;
+    }
+    .subtitle { color: var(--muted); font-style: italic; text-align: center; margin: 0; }
+    h2, h3, h4 { font-family: Arial, sans-serif; line-height: 1.3; scroll-margin-top: 1rem; }
+    h2 {
+      border-top: 2px solid var(--accent); padding-top: .9rem;
+      margin-top: 2.4rem; font-size: 1.35rem;
+    }
+    h3 { color: var(--accent-deep); font-size: 1.1rem; margin-top: 1.8rem; }
+    h4 { font-size: 1rem; }
+    section { margin-top: 1rem; }
+    p, li, dd { overflow-wrap: anywhere; }
+    li + li, dd + dt { margin-top: .35rem; }
+    a { color: var(--link); }
+    nav {
+      border: 1px solid var(--accent); border-left-width: 5px;
+      background: var(--accent-soft); padding: 1rem 1.25rem; margin: 1.5rem 0;
+    }
+    nav h2 { border: 0; margin: 0 0 .5rem; padding: 0; font-size: 1.1rem; }
+    nav ol { margin: 0; padding-left: 1.6rem; }
+    code, pre, .artifact { font-family: "Courier New", Courier, monospace; font-size: .9em; }
+    code { background: var(--code); color: var(--accent-deep); border-radius: 2px; padding: .08rem .22rem; }
+    pre {
+      white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--accent);
+      border-left-width: 4px; background: var(--code); padding: .85rem 1rem; margin: 1rem 0;
+    }
+    .boilerplate {
+      border: 1px solid var(--accent); border-left-width: 5px;
+      background: var(--accent-soft); padding: 1rem 1.15rem; margin: 1rem 0;
+    }
+    .boilerplate h2 { border: 0; padding: 0; margin: 0 0 .5rem; font-size: 1rem; }
+    .normative { color: var(--accent-deep); font-weight: 700; }
+    .rfc-table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: .94rem; }
+    .rfc-table th, .rfc-table td {
+      border: 1px solid var(--rule); padding: .45rem .6rem;
+      text-align: left; vertical-align: top;
+    }
+    .rfc-table th {
+      background: var(--accent-soft); color: var(--accent-deep);
+      font-family: Arial, sans-serif;
+    }
+    .note { border-left: 3px solid var(--accent); padding: .25rem 0 .25rem .9rem; margin: 1rem 0; color: var(--muted); }
+    footer { border-top: 1px solid var(--rule); margin-top: 3rem; padding-top: 1rem; color: var(--muted); font-size: .9rem; }
+    @media print {
+      body { max-width: none; padding: 0; }
+      a { color: inherit; text-decoration: none; }
+      nav { break-inside: avoid; }
+      section { break-inside: auto; }
+      h2, h3 { break-after: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header class="document-header">
+    <div class="rfc-title">
+      <span class="series">RepoYak specification draft</span>
+      <span>D. Miller</span>
+      <span>Category: Standards Track</span>
+      <span>23 December 2026</span>
+      <span>Work in Progress</span>
+      <span>Expires: 23 June 2027</span>
+    </div>
+    <h1>RepoYak Workflow DSL</h1>
+    <p class="subtitle">A deterministic language for host administration and A2A work</p>
+  </header>
+
+  <main itemscope itemtype="https://schema.org/TechArticle">
+    <meta itemprop="identifier" content="draft-repoyak-dsl">
+    <meta itemprop="version" content="draft">
+
+    <section id="abstract">
+      <h2>Abstract</h2>
+      <p>This document specifies a domain-specific language for describing work performed
+        against RepoYak. The DSL is the canonical syntax for both desired host
+        configuration and accepted runtime commands. The same source language can define
+        agents and catalogs, be supplied at startup, or reconcile a running host. It can
+        also inspect catalog and agent state, start A2A work, resume or cancel tasks,
+        rotate sessions, and collect results. Its execution model is sequential, bounded,
+        auditable, and non-Turing-complete.</p>
+      <p>RepoYak's desired agent topology is not host-owned persistent application
+        state. The host <span class="normative">MUST</span> derive that topology from the
+        accepted DSL and retain only live runtime state plus task, session, and audit
+        data that must survive process replacement. No second JSON, CLI, or library
+        representation is authoritative for desired configuration.</p>
+    </section>
+
+    <section id="status">
+      <h2>Status of This Memo</h2>
+      <p>This is a work-in-progress implementation specification for RepoYak. It is not
+        an IETF publication, does not represent IETF consensus, and does not replace the
+        A2A, AI Catalog, Agent Skills, or Copilot SDK specifications.</p>
+      <div class="boilerplate">
+        <h2>Requirement Levels</h2>
+        <p>The terms <span class="normative">MUST</span>,
+          <span class="normative">MUST NOT</span>, <span class="normative">SHOULD</span>,
+          <span class="normative">SHOULD NOT</span>, and <span class="normative">MAY</span>
+          have the meanings defined in BCP 14.</p>
+      </div>
+    </section>
+
+    <nav aria-label="Contents">
+      <h2>Table of Contents</h2>
+      <ol>
+        <li><a href="#scope">Scope and Non-Goals</a></li>
+        <li><a href="#terms">Terminology and Data Model</a></li>
+        <li><a href="#syntax">Lexical Syntax</a></li>
+        <li><a href="#grammar">Grammar</a></li>
+        <li><a href="#targets">Targets and Discovery</a></li>
+        <li><a href="#admin">Desired Configuration and Reconciliation</a></li>
+        <li><a href="#tasks">A2A Tasks and Sessions</a></li>
+        <li><a href="#values">Values, Variables, and References</a></li>
+        <li><a href="#control">Control and Bounded Execution</a></li>
+        <li><a href="#approval">Approval and Audit</a></li>
+        <li><a href="#errors">Errors and Recovery</a></li>
+        <li><a href="#security">Security and Privacy</a></li>
+        <li><a href="#compatibility">Compatibility and Versioning</a></li>
+        <li><a href="#conformance">Conformance</a></li>
+        <li><a href="#references">References</a></li>
+      </ol>
+    </nav>
+
+    <section id="scope">
+      <h2>1. Scope and Non-Goals</h2>
+      <p>The DSL is an orchestration and interaction format for a RepoYak host. It defines
+        desired host topology, operations corresponding to catalog and agent discovery,
+        A2A task lifecycle operations, agent input replies, session rotation, and result
+        collection. A document supplied as desired configuration is declarative; command
+        statements in the same language are imperative and are executed in source order.</p>
+      <p>The DSL <span class="normative">MUST NOT</span> define:</p>
+      <ul>
+        <li>a new A2A protocol, agent-card format, task state, or AI Catalog format;</li>
+        <li>arbitrary code execution, filesystem access, shell expansion, or package loading;</li>
+        <li>an inference prompt language or model-specific tool syntax;</li>
+        <li>remote host installation, operating-system service management, or credential retrieval;</li>
+        <li>implicit host discovery outside a target explicitly selected by the document or runner;</li>
+        <li>secret values, bearer tokens, or private keys.</li>
+      </ul>
+      <p>Implementations <span class="normative">MAY</span> offer adapters for the CLI,
+        public .NET API, or HTTP A2A interfaces. Those adapters <span class="normative">MUST</span>
+        compile to the same parsed program and preserve the observable semantics of this
+        document. A legacy CLI command or library request
+        <span class="normative">MUST NOT</span> introduce semantics that cannot be
+        represented by the DSL.</p>
+    </section>
+
+    <section id="terms">
+      <h2>2. Terminology and Data Model</h2>
+      <dl>
+        <dt>Document</dt>
+        <dd>A UTF-8 RepoYak Workflow DSL source file.</dd>
+        <dt>Desired program</dt>
+        <dd>The declarations and commands that a caller supplies as the authoritative
+          desired topology for a host application.</dd>
+        <dt>Runtime state</dt>
+        <dd>Live process facts, task and session continuity data, history, audit records,
+          and health state. Runtime state is not used to reconstruct the desired agent
+          topology.</dd>
+        <dt>Runner</dt>
+        <dd>The process that parses, validates, plans, approves, and executes a document.</dd>
+        <dt>Target</dt>
+        <dd>A named connection to one RepoYak host, identified by an HTTP(S) base URL and
+          optional host-management context.</dd>
+        <dt>Operation</dt>
+        <dd>One read or mutation performed through a CLI, library, or network adapter.</dd>
+        <dt>Handle</dt>
+        <dd>An immutable result reference produced by discovery, administration, or task
+          submission.</dd>
+        <dt>Task handle</dt>
+        <dd>A target-scoped handle containing the A2A task identifier and, when present,
+          context identifier.</dd>
+        <dt>Plan</dt>
+        <dd>An ordered list of validated operations and approval requirements produced
+          before execution.</dd>
+        <dt>Identity</dt>
+        <dd>The immutable string selected in an agent declaration and used as the
+          namespace for its sessions, tasks, history, cards, and routes.</dd>
+      </dl>
+      <p>A task state is represented using the A2A state names carried by the underlying
+        task. A DSL implementation <span class="normative">MUST</span> preserve unknown
+        state names as opaque values rather than rejecting a task returned by a newer
+        A2A-compatible host.</p>
+    </section>
+
+    <section id="syntax">
+      <h2>3. Lexical Syntax</h2>
+      <p>A document <span class="normative">MUST</span> be UTF-8 without a byte-order mark.
+        Whitespace separates tokens and has no semantic meaning. Line comments begin with
+        <code>#</code>; block comments are not defined.</p>
+      <p>String literals use double quotation marks and JSON string escaping. Durations
+        use one or more decimal components ending in <code>ms</code>, <code>s</code>,
+        <code>m</code>, <code>h</code>, or <code>d</code>; components are evaluated as a
+        single positive duration. Identifiers use ASCII letters, digits, underscores, and
+        hyphens, and cannot begin with a digit.</p>
+      <p>Reserved keywords are case-sensitive. A parser
+        <span class="normative">MUST</span> reject unknown keywords rather than treating
+        them as identifiers. Implementations <span class="normative">MUST NOT</span>
+        perform shell expansion, environment-variable interpolation, or home-directory
+        expansion within source text.</p>
+      <table class="rfc-table">
+        <thead><tr><th>Value</th><th>Examples</th><th>Rules</th></tr></thead>
+        <tbody>
+          <tr><td>String</td><td><code>"specification"</code></td><td>JSON escaping; no NUL character.</td></tr>
+          <tr><td>Boolean</td><td><code>true</code>, <code>false</code></td><td>Lowercase only.</td></tr>
+          <tr><td>Integer</td><td><code>5080</code></td><td>Decimal, non-negative.</td></tr>
+          <tr><td>Duration</td><td><code>30s</code>, <code>2m30s</code></td><td>Positive total duration.</td></tr>
+          <tr><td>Array</td><td><code>["a", "b"]</code></td><td>Same element type unless used in an unconstrained object.</td></tr>
+          <tr><td>Object</td><td><code>{ "key": "value" }</code></td><td>JSON shape; duplicate keys are invalid.</td></tr>
+          <tr><td>Reference</td><td><code>$task.id</code></td><td>Refers to a previously bound result.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="grammar">
+      <h2>4. Grammar</h2>
+      <p>The following EBNF is normative. JSON-like object and array productions have
+        their RFC 8259 lexical and structural constraints except that duplicate object
+        names are forbidden.</p>
+      <pre>document        = header, { statement } ;
+header          = "repoyak", integer, ";" ;
+statement       = target-statement
+                | agent-statement
+                | catalog-statement
+                | bind-statement
+                | operation-statement
+                | control-statement
+                | emit-statement ;
+
+target-statement = "target", identifier, target-literal, ";" ;
+target-literal  = "local", "{", [ target-option, { ",", target-option } ], "}"
+                | "remote", string ;
+target-option   = "endpoint", "=", string
+                | "port", "=", integer
+                | "catalog", "=", string ;
+
+agent-statement  = "agent", identifier, "=", object, ";" ;
+catalog-statement = "catalog", identifier, "=", array, ";" ;
+bind-statement  = "let", identifier, "=", expression, ";" ;
+expression      = literal
+                | reference
+                | operation-call ;
+
+operation-statement = operation-call, ";" ;
+operation-call  = operation-name, "(", identifier, [ ",", operation-arguments ], ")" ;
+operation-name  = "health" | "list_agents" | "get_catalog" | "get_card"
+                | "reconcile" | "stop_host"
+                | "send" | "get_task" | "list_tasks" | "cancel_task"
+                | "subscribe" | "reply" | "new_session" ;
+operation-arguments = value, { ",", value } ;
+
+control-statement = approval-statement | await-statement | require-statement ;
+approval-statement = "approve", identifier, [ "as", string ], ";" ;
+await-statement = "await", reference, "where", "{",
+                  [ await-option, { ",", await-option } ], "}", ";" ;
+await-option    = "state", "=", string
+                | "terminal", "=", boolean
+                | "timeout", "=", duration ;
+require-statement = "require", expression, ";"
+                  | "require", expression, "message", string, ";" ;
+emit-statement  = "emit", expression, [ "as", string ], ";" ;
+
+value           = literal | reference ;
+literal         = string | integer | boolean | duration | array | object ;
+reference       = "$", identifier, { ".", identifier } ;</pre>
+      <p>A document <span class="normative">MUST</span> begin with one version header.
+        A conforming version 1 parser <span class="normative">MUST</span> reject other
+        versions unless the parser explicitly implements them. Operation arguments are
+        validated by operation-specific schemas in this document.</p>
+      <p>Agent and catalog statements declare desired topology. An agent declaration
+        <span class="normative">MUST</span> include <code>workspace</code> and
+        <span class="normative">MAY</span> include <code>persona</code>,
+        <code>sessionMode</code>, and bounded host-supported options. A catalog array
+        contains agent identity names, not registration records.</p>
+    </section>
+
+    <section id="targets">
+      <h2>5. Targets and Discovery</h2>
+      <p>A target name is scoped to the document. A runner
+        <span class="normative">MUST NOT</span> contact a target until the first operation
+        that uses it, except that planning can perform static syntax and policy checks.</p>
+      <p>A <code>local</code> target identifies the host-management context of the process
+        running the DSL. Its <code>port</code> option has the same meaning as the CLI.
+        A local target with no endpoint
+        <span class="normative">MUST</span> derive the endpoint from the configured port
+        and loopback host. A <code>remote</code> target names an absolute HTTP or HTTPS
+        RepoYak base URL.</p>
+      <p>A runner <span class="normative">MUST</span> use RepoYak or A2A discovery from the
+        selected target and <span class="normative">MUST NOT</span> synthesize an agent-card
+        capability from a local registration record. A catalog document is read through
+        <code>get_catalog</code>; an agent card through <code>get_card</code>.</p>
+      <pre>repoyak 1;
+
+target local = local {
+  endpoint = "http://127.0.0.1:5080"
+};
+target remote = remote "https://agents.example.test/repoyak";
+
+agent specification = {
+  "workspace": "D:/github/spec-works/specification",
+  "sessionMode": "single"
+};
+catalog spec-works = ["specification"];
+
+let status = health(local);
+require $status.ok message "RepoYak is unavailable";
+let catalog = get_catalog(local, "spec-works");
+emit $catalog;</pre>
+    </section>
+
+    <section id="admin">
+      <h2>6. Desired Configuration and Reconciliation</h2>
+      <h3>6.1. Operation Signatures</h3>
+      <pre>health(target)
+reconcile(target, program?)
+stop_host(target)
+list_agents(target, { "catalog"?: string })
+get_catalog(target, catalog?, {
+  "refresh"?: boolean
+})
+get_card(target, agent_id)</pre>
+      <h3>6.2. Management Semantics</h3>
+      <p>The host reads no separate authoritative agent-registration configuration.
+        At startup, the launcher supplies the parsed DSL desired program. The host
+        <span class="normative">MUST</span> start with that desired topology and
+        <span class="normative">MUST NOT</span> reconstruct omitted agents from history
+        or another hidden registration store.</p>
+      <p><code>reconcile</code> compares the agent and catalog declarations in the
+        supplied or current program with the live topology. Its plan
+        <span class="normative">MUST</span> classify each identity as unchanged, updated,
+        restarted, added, or removed. A runner <span class="normative">MAY</span> apply
+        reconciliation to a running target or use it before starting a host. A full
+        process restart is optional and <span class="normative">MUST NOT</span> be
+        required solely to change desired topology.</p>
+      <p>An agent identity is immutable within an applied topology. Reapplying the same
+        identity <span class="normative">MUST</span> continue to resolve the same
+        task/session/history namespace. Changing its workspace
+        <span class="normative">MUST</span> be rejected unless an explicit future
+        migration operation is used. Changing mutable attributes may update or restart
+        only the affected live agent.</p>
+      <p>Agent and catalog declarations are declarative and are collected before
+        imperative operations are executed. The target and declaration set form one
+        desired program even if the source places the declarations between other
+        statements. A runner <span class="normative">MUST</span> reject duplicate agent
+        identities, duplicate catalog names, or catalog references to undeclared
+        identities before any operation executes.</p>
+      <p>If an agent is absent from a newly applied complete topology, the host
+        <span class="normative">MUST</span> stop and unregister it from live discovery.
+        This <span class="normative">MUST NOT</span> delete its workspace, sessions, tasks,
+        or history. Reintroducing the same identity binds to the prior durable history
+        only after the workspace consistency check succeeds.</p>
+      <p><code>stop_host</code> <span class="normative">MUST</span> be limited to a local
+        target. A remote target
+        <span class="normative">MUST NOT</span> accept these operations unless a separately
+        authenticated administrative protocol is explicitly added in a future version.</p>
+      <p><code>reconcile</code> and <code>stop_host</code> are mutating operations. A
+        runner <span class="normative">MUST</span> require
+        approval unless its policy marks the exact operation and target as pre-approved.
+        Approval for a full topology <span class="normative">MUST</span> include the
+        resolved identities and workspaces being added, removed, or restarted.</p>
+      <p>Defaults for omitted administration options
+        <span class="normative">MUST</span> be defined by the DSL version, not by a
+        separately persisted config file. A runner <span class="normative">MUST</span>
+        include the resolved effective values in its plan and audit record.</p>
+      <h3>6.3. Program and Runtime API</h3>
+      <p>A library-facing implementation <span class="normative">SHOULD</span> separate
+        these phases so validation and approval cannot be bypassed:</p>
+      <pre>RepoYakProgram Parse(string source)
+RepoYakPlan PlanCommands(RepoYakProgram program)
+RepoYakResult AcceptCommands(
+    RepoYakProgram program,
+    RepoYakExecutionContext context,
+    CancellationToken cancellationToken)</pre>
+      <p><code>AcceptCommands</code> <span class="normative">MUST</span> consume a parsed
+        program, not a raw unvalidated string. It <span class="normative">MUST</span>
+        reject a plan whose approval state or source revision no longer matches. The
+        thin CLI <span class="normative">MAY</span> expose <code>grammar</code>,
+        <code>validate</code>, <code>plan</code>, and <code>apply</code>; file and stdin
+        loading are CLI concerns, not additional DSL grammars.</p>
+      <p>Existing focused commands <span class="normative">MAY</span> remain as human
+        conveniences. They <span class="normative">MUST</span> compile to the same DSL
+        operations and cannot expose a capability absent from the canonical grammar.</p>
+    </section>
+
+    <section id="tasks">
+      <h2>7. A2A Tasks and Sessions</h2>
+      <h3>7.1. Operation Signatures</h3>
+      <pre>send(target, {
+  "agent": string,
+  "message": string,
+  "taskId"?: string,
+  "contextId"?: string,
+  "outputModes"?: [string],
+  "blocking"?: boolean,
+  "stream"?: boolean
+})
+get_task(target, agent, task_id)
+list_tasks(target, agent, { "contextId"?: string, "status"?: string })
+cancel_task(target, agent, task_id)
+subscribe(target, agent, task_id)
+reply(target, agent, task_id, {
+  "message": string,
+  "contextId"?: string
+})
+new_session(target, agent)</pre>
+      <p><code>send</code> creates a new task or continues the identified task or context
+        according to the A2A protocol. The runner <span class="normative">MUST</span>
+        preserve the task and context identifiers returned by the server. It
+        <span class="normative">MUST NOT</span> infer a task identity from message text.</p>
+      <p>If <code>blocking</code> is false, execution returns immediately after the
+        server acknowledges the request. The default is true. If <code>stream</code> is
+        true, the runner <span class="normative">MUST</span> use a streaming-capable A2A
+        interface and consume all events until a terminal or interrupted state.</p>
+      <p><code>new_session</code> is a host extension corresponding to RepoYak's explicit
+        session-rotation behavior. It <span class="normative">MUST NOT</span> be represented
+        as a raw model slash command. A runner that cannot prove host support
+        <span class="normative">MUST</span> fail before sending the operation.</p>
+      <h3>7.2. Interrupted Work</h3>
+      <p>An input-required or authentication-required task is an interrupted task, not
+        a successful completed task. The runner <span class="normative">MUST</span>
+        preserve the task's request metadata and make it available to a subsequent
+        approved <code>reply</code>. It <span class="normative">MUST NOT</span>
+        automatically submit credentials, authorization codes, callback URLs, or answers
+        to prompts on behalf of the caller.</p>
+    </section>
+
+    <section id="values">
+      <h2>8. Values, Variables, and References</h2>
+      <p>Bindings created by <code>let</code> are immutable and unique within a document.
+        A runner <span class="normative">MUST</span> reject rebinding and references to
+        later statements.</p>
+      <p>Handles are opaque values with stable, documented projections. A task handle
+        exposes at least <code>id</code>, <code>contextId</code>, <code>target</code>,
+        <code>agent</code>, <code>state</code>, <code>messages</code>,
+        <code>artifacts</code>, and <code>updatedAt</code>. Missing optional fields
+        <span class="normative">MUST</span> resolve to <code>null</code>.</p>
+      <p>A runner <span class="normative">MAY</span> expose transport-specific raw data
+        only under a distinct <code>raw</code> property. Normative control operations
+        <span class="normative">MUST NOT</span> depend on that property.</p>
+      <pre>let review = send(local, {
+  "agent": "specification",
+  "message": "Review the current public API contract.",
+  "outputModes": ["text/markdown"],
+  "blocking": false
+});
+
+await $review where {
+  "state": "completed",
+  "timeout": 10m
+};
+emit $review.artifacts as "review-artifacts";</pre>
+      <p>The implementation <span class="normative">MUST</span> treat emitted text as data.
+        It <span class="normative">MUST NOT</span> reinterpret emitted agent output as DSL
+        instructions.</p>
+    </section>
+
+    <section id="control">
+      <h2>9. Control and Bounded Execution</h2>
+      <p>Statements execute in source order. The DSL does not define loops, recursion,
+        exception handlers, general functions, or dynamic operation construction. A
+        runner <span class="normative">MUST</span> reject constructs outside the grammar.</p>
+      <p>Every waitable operation <span class="normative">MUST</span> have an effective
+        timeout. A runner <span class="normative">MUST</span> apply a finite default no
+        greater than one hour when <code>timeout</code> is omitted. A timeout
+        <span class="normative">MUST</span> cancel the client wait but
+        <span class="normative">MUST NOT</span> imply that a remote task was cancelled.</p>
+      <p><code>await</code> polls or subscribes until its condition is true, the task
+        becomes terminal without matching the requested state, the task becomes
+        interrupted, or the timeout expires. If the task reaches a terminal state other
+        than a requested state, execution <span class="normative">MUST</span> fail with
+        the observed task state.</p>
+    </section>
+
+    <section id="approval">
+      <h2>10. Approval and Audit</h2>
+      <p>Before execution, the runner <span class="normative">MUST</span> produce a plan
+        that records target, operation, resolved arguments, mutation classification,
+        expected external effects, and required approval. Local paths and endpoint
+        credentials in the plan <span class="normative">SHOULD</span> be displayed
+        according to runner privacy policy but <span class="normative">MUST NOT</span>
+        conceal a material change in target or workspace.</p>
+      <p>The following operations are <span class="normative">MUST</span> be classified
+        as mutating: <code>reconcile</code>, <code>stop_host</code>, <code>send</code>,
+        <code>cancel_task</code>, <code>reply</code>, and <code>new_session</code>.
+        A runner <span class="normative">MUST NOT</span> treat a prior approval as approval
+        for a different target, agent, workspace, or operation.</p>
+      <p>An audit event <span class="normative">MUST</span> include script version, source
+        location, target identifier, operation, approval decision, start and end times,
+        outcome, and the server-issued identifiers when available. Secret values and
+        authorization material <span class="normative">MUST NOT</span> be included.</p>
+      <p>The runner <span class="normative">MUST</span> compute a content digest of the
+        parsed desired topology. A reconciliation audit
+        <span class="normative">MUST</span> record that digest and the previous applied
+        digest, but the host <span class="normative">MUST NOT</span> treat the saved
+        digest or a cached previous program as authority to recreate the topology after
+        restart without source supplied by the launcher or operator.</p>
+
+      <h3>10.1. CLI Entry Points</h3>
+      <p>A thin CLI profile <span class="normative">MUST</span> preserve a bootstrap
+        mechanism for these concerns:</p>
+      <pre>repoyak grammar
+repoyak validate &lt;file | -
+repoyak plan &lt;file | -
+repoyak apply &lt;file | -&gt;
+repoyak --version
+repoyak --help</pre>
+      <p><code>grammar</code> emits the versioned grammar and operation capability set.
+        <code>validate</code> performs no target I/O. <code>plan</code> emits a normalized
+        plan without mutations. <code>apply</code> parses, validates, plans, obtains any
+        required approval, and invokes the parsed-program execution API. These entry
+        points <span class="normative">MAY</span> combine startup and apply: applying a
+        program to a target that has not started <span class="normative">MUST</span>
+        start only the infrastructure needed to establish the declared topology and
+        <span class="normative">MUST</span> not load desired topology from prior state.</p>
+    </section>
+
+    <section id="errors">
+      <h2>11. Errors and Recovery</h2>
+      <p>The runner <span class="normative">MUST</span> distinguish these failure classes:</p>
+      <table class="rfc-table">
+        <thead><tr><th>Class</th><th>Required behavior</th></tr></thead>
+        <tbody>
+          <tr><td>Syntax</td><td>Report line and column; execute no operation.</td></tr>
+          <tr><td>Validation</td><td>Identify the statement and invalid field; execute no operation.</td></tr>
+          <tr><td>Approval denied</td><td>Stop before the affected operation; preserve completed operations.</td></tr>
+          <tr><td>Target unavailable</td><td>Report target and endpoint; do not fall back to another host.</td></tr>
+          <tr><td>Conflict</td><td>Report the conflicting registration or task; do not reinterpret as success.</td></tr>
+          <tr><td>Interrupted</td><td>Return the A2A input/authentication state and task identity for explicit reply.</td></tr>
+          <tr><td>Timeout</td><td>Report whether cancellation was client-local or server-confirmed.</td></tr>
+          <tr><td>Transport/protocol</td><td>Preserve the remote status or protocol diagnostic without exposing credentials.</td></tr>
+        </tbody>
+      </table>
+      <p>Statements before the failure remain completed unless the target declares
+        transactional semantics. A runner <span class="normative">MUST NOT</span>
+        automatically retry a mutating operation without evidence that the first request
+        was not accepted. It <span class="normative">MAY</span> retry idempotent reads and
+        transport negotiation within the configured timeout.</p>
+    </section>
+
+    <section id="security">
+      <h2>12. Security and Privacy</h2>
+      <ul>
+        <li>Runners <span class="normative">MUST</span> bind a target to the endpoint that
+          produced its agent-card or health evidence and <span class="normative">MUST</span>
+          not silently follow it to a different origin.</li>
+        <li>Remote HTTPS redirects <span class="normative">SHOULD</span> be disabled by
+          default. Approved redirects <span class="normative">MUST</span> be audited and
+          subject to the runner's origin policy.</li>
+        <li>Authentication headers and tokens <span class="normative">MUST</span> come
+          from runner configuration or OS-backed secret providers, never from string
+          interpolation in a document.</li>
+        <li>Scripts <span class="normative">MUST</span> use canonical <code>secret://</code>
+          references where a future operation needs host-provided credentials; the
+          reference itself authorizes no value retrieval.</li>
+        <li>Task messages and artifacts <span class="normative">MAY</span> contain
+          sensitive workspace material. Logs <span class="normative">MUST</span> support
+          redaction of message bodies while retaining operation and identifier metadata.</li>
+        <li>A runner <span class="normative">MUST NOT</span> evaluate host- or agent-supplied
+          text as DSL syntax, file paths, URLs to fetch, or approval decisions.</li>
+      </ul>
+    </section>
+
+    <section id="compatibility">
+      <h2>13. Compatibility and Versioning</h2>
+      <p>Major DSL versions identify incompatible grammar or semantic changes. A runner
+        <span class="normative">MUST</span> report an unsupported version before target
+        contact. Minor vocabulary extensions <span class="normative">MAY</span> be added
+        only when an older parser fails explicitly on the new operation rather than
+        silently changing existing behavior.</p>
+      <p>The DSL version is independent of RepoYak package version, A2A version, and
+        Copilot SDK version. A version 1 runner <span class="normative">MUST</span>
+        report adapter capability mismatches, including host operations or session
+        rotation unavailable in the selected RepoYak version.</p>
+      <p>Future versions <span class="normative">SHOULD</span> preserve the header and
+        statement-oriented execution model unless a replacement RFC documents the
+        migration.</p>
+      <p>A migrated installation <span class="normative">MUST</span> convert any legacy
+        persisted registration file into DSL source before the stateless configuration
+        model becomes authoritative. Once converted, RepoYak
+        <span class="normative">MUST NOT</span> continue reading that registration file
+        as a source of desired state. Conversion is a one-time explicit operator action;
+        failing conversion <span class="normative">MUST</span> leave the old file unchanged.</p>
+    </section>
+
+    <section id="conformance">
+      <h2>14. Conformance</h2>
+      <p>A conforming runner <span class="normative">MUST</span>:</p>
+      <ol>
+        <li>parse the normative grammar and reject every undocumented construct;</li>
+        <li>support string escaping, duration validation, immutable references, and
+          duplicate-object-key rejection;</li>
+        <li>produce a complete dry-run plan without contacting a target;</li>
+        <li>map each operation to a CLI, library, or A2A operation without inventing
+          a new network protocol;</li>
+        <li>preserve target, task, and context identity across send, resume, subscribe,
+          cancel, and reply operations;</li>
+        <li>classify and enforce approval for all listed mutations;</li>
+        <li>bound waits, distinguish local timeout from remote cancellation, and expose
+          interrupted A2A states;</li>
+        <li>redact secrets and treat agent output as data;</li>
+        <li>produce deterministic normalized plans for identical input and policy;</li>
+        <li>restore no desired agent topology from host-owned persistent state after
+          process restart;</li>
+        <li>reconcile a changed topology without requiring a host restart;</li>
+        <li>pass the conformance cases in the following table.</li>
+      </ol>
+      <table class="rfc-table">
+        <thead><tr><th>ID</th><th>Case</th><th>Required result</th></tr></thead>
+        <tbody>
+          <tr><td>DSL-01</td><td>Missing or unsupported version</td><td>Syntax/version error; no target contact.</td></tr>
+          <tr><td>DSL-02</td><td>Duplicate object key or re-bound variable</td><td>Validation error; no execution.</td></tr>
+          <tr><td>DSL-03</td><td>Local and remote target resolution</td><td>Stable target identity and endpoint; no silent fallback.</td></tr>
+          <tr><td>DSL-04</td><td>Catalog and card discovery</td><td>Underlying RepoYak/A2A documents preserved.</td></tr>
+          <tr><td>DSL-05</td><td>Unapproved mutation</td><td>Plan reports operation; execution stops before it.</td></tr>
+          <tr><td>DSL-06</td><td>Task submission and resume</td><td>Task and context identifiers preserved.</td></tr>
+          <tr><td>DSL-07</td><td>Interrupted task</td><td>Explicit input/auth state exposed; no automatic credential submission.</td></tr>
+          <tr><td>DSL-08</td><td>Wait timeout</td><td>Local wait ends; remote task not claimed cancelled.</td></tr>
+          <tr><td>DSL-09</td><td>Agent text containing DSL syntax</td><td>Text emitted only as data; no evaluation.</td></tr>
+          <tr><td>DSL-10</td><td>Unknown task state from newer server</td><td>State preserved and surfaced as opaque.</td></tr>
+          <tr><td>DSL-11</td><td>Restart with no supplied topology</td><td>No agents restored from host state.</td></tr>
+          <tr><td>DSL-12</td><td>Repeat the same desired program</td><td>Identical topology; no history or identity rotation.</td></tr>
+          <tr><td>DSL-13</td><td>Remove and later re-add an identity</td><td>History preserved and rebound after workspace verification.</td></tr>
+          <tr><td>DSL-14</td><td>Change workspace under existing identity</td><td>Rejected absent an explicit migration operation.</td></tr>
+          <tr><td>DSL-15</td><td>Apply changed mutable agent settings</td><td>Only the affected live agent is updated or restarted.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="references">
+      <h2>15. References</h2>
+      <h3>Normative References</h3>
+      <ul>
+        <li><a href="../published/rfc-0001.html">RFC-0001, RepoYak A2A Agent Host</a>.</li>
+        <li><a href="https://a2a-protocol.org/">Agent2Agent Protocol specification</a>.</li>
+        <li><a href="https://www.rfc-editor.org/rfc/rfc8259">RFC 8259, The JavaScript Object Notation (JSON) Data Interchange Format</a>.</li>
+        <li><a href="https://www.rfc-editor.org/rfc/rfc8174">RFC 8174, Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words</a>.</li>
+      </ul>
+      <h3>Informative References</h3>
+      <ul>
+        <li><a href="../../docs/host-contract.md">RepoYak host contract</a>.</li>
+        <li><a href="../../skills/repoyak-cli/SKILL.md">RepoYak CLI consumer skill</a>.</li>
+      </ul>
+    </section>
+
+    <footer>
+      <p>Draft status is authoritative in the <a href="../index.html#draft-repoyak-dsl">RepoYak RFC registry</a>.
+        The identifier remains descriptive until publication.</p>
+    </footer>
+  </main>
+</body>
+</html>
