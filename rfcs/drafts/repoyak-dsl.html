@@ -105,12 +105,17 @@
     <section id="abstract">
       <h2>Abstract</h2>
       <p>This document specifies a domain-specific language for describing work performed
-        against RepoYak. A RepoYak Workflow DSL document can select a host, inspect
-        catalogs and agents, perform approved administration operations, start A2A work,
-        resume or cancel tasks, rotate agent sessions, and collect results. Its execution
-        model is sequential, bounded, auditable, and non-Turing-complete. The DSL maps to
-        the RepoYak CLI, ASP.NET host surface, library API, and underlying A2A operations
-        without defining a replacement transport or task model.</p>
+        against RepoYak. The DSL is the canonical syntax for both desired host
+        configuration and accepted runtime commands. The same source language can define
+        agents and catalogs, be supplied at startup, or reconcile a running host. It can
+        also inspect catalog and agent state, start A2A work, resume or cancel tasks,
+        rotate sessions, and collect results. Its execution model is sequential, bounded,
+        auditable, and non-Turing-complete.</p>
+      <p>RepoYak's desired agent topology is not host-owned persistent application
+        state. The host <span class="normative">MUST</span> derive that topology from the
+        accepted DSL and retain only live runtime state plus task, session, and audit
+        data that must survive process replacement. No second JSON, CLI, or library
+        representation is authoritative for desired configuration.</p>
     </section>
 
     <section id="status">
@@ -135,7 +140,7 @@
         <li><a href="#syntax">Lexical Syntax</a></li>
         <li><a href="#grammar">Grammar</a></li>
         <li><a href="#targets">Targets and Discovery</a></li>
-        <li><a href="#admin">Host and Agent Administration</a></li>
+        <li><a href="#admin">Desired Configuration and Reconciliation</a></li>
         <li><a href="#tasks">A2A Tasks and Sessions</a></li>
         <li><a href="#values">Values, Variables, and References</a></li>
         <li><a href="#control">Control and Bounded Execution</a></li>
@@ -151,9 +156,10 @@
     <section id="scope">
       <h2>1. Scope and Non-Goals</h2>
       <p>The DSL is an orchestration and interaction format for a RepoYak host. It defines
-        operations corresponding to host administration, catalog and agent discovery,
+        desired host topology, operations corresponding to catalog and agent discovery,
         A2A task lifecycle operations, agent input replies, session rotation, and result
-        collection.</p>
+        collection. A document supplied as desired configuration is declarative; command
+        statements in the same language are imperative and are executed in source order.</p>
       <p>The DSL <span class="normative">MUST NOT</span> define:</p>
       <ul>
         <li>a new A2A protocol, agent-card format, task state, or AI Catalog format;</li>
@@ -165,7 +171,10 @@
       </ul>
       <p>Implementations <span class="normative">MAY</span> offer adapters for the CLI,
         public .NET API, or HTTP A2A interfaces. Those adapters <span class="normative">MUST</span>
-        preserve the observable semantics of this document.</p>
+        compile to the same parsed program and preserve the observable semantics of this
+        document. A legacy CLI command or library request
+        <span class="normative">MUST NOT</span> introduce semantics that cannot be
+        represented by the DSL.</p>
     </section>
 
     <section id="terms">
@@ -173,6 +182,13 @@
       <dl>
         <dt>Document</dt>
         <dd>A UTF-8 RepoYak Workflow DSL source file.</dd>
+        <dt>Desired program</dt>
+        <dd>The declarations and commands that a caller supplies as the authoritative
+          desired topology for a host application.</dd>
+        <dt>Runtime state</dt>
+        <dd>Live process facts, task and session continuity data, history, audit records,
+          and health state. Runtime state is not used to reconstruct the desired agent
+          topology.</dd>
         <dt>Runner</dt>
         <dd>The process that parses, validates, plans, approves, and executes a document.</dd>
         <dt>Target</dt>
@@ -189,6 +205,9 @@
         <dt>Plan</dt>
         <dd>An ordered list of validated operations and approval requirements produced
           before execution.</dd>
+        <dt>Identity</dt>
+        <dd>The immutable string selected in an agent declaration and used as the
+          namespace for its sessions, tasks, history, cards, and routes.</dd>
       </dl>
       <p>A task state is represented using the A2A state names carried by the underlying
         task. A DSL implementation <span class="normative">MUST</span> preserve unknown
@@ -233,6 +252,8 @@
       <pre>document        = header, { statement } ;
 header          = "repoyak", integer, ";" ;
 statement       = target-statement
+                | agent-statement
+                | catalog-statement
                 | bind-statement
                 | operation-statement
                 | control-statement
@@ -243,9 +264,10 @@ target-literal  = "local", "{", [ target-option, { ",", target-option } ], "}"
                 | "remote", string ;
 target-option   = "endpoint", "=", string
                 | "port", "=", integer
-                | "config", "=", string
                 | "catalog", "=", string ;
 
+agent-statement  = "agent", identifier, "=", object, ";" ;
+catalog-statement = "catalog", identifier, "=", array, ";" ;
 bind-statement  = "let", identifier, "=", expression, ";" ;
 expression      = literal
                 | reference
@@ -254,8 +276,7 @@ expression      = literal
 operation-statement = operation-call, ";" ;
 operation-call  = operation-name, "(", identifier, [ ",", operation-arguments ], ")" ;
 operation-name  = "health" | "list_agents" | "get_catalog" | "get_card"
-                | "add_agent" | "remove_agent"
-                | "start_host" | "stop_host"
+                | "reconcile" | "stop_host"
                 | "send" | "get_task" | "list_tasks" | "cancel_task"
                 | "subscribe" | "reply" | "new_session" ;
 operation-arguments = value, { ",", value } ;
@@ -278,6 +299,11 @@ reference       = "$", identifier, { ".", identifier } ;</pre>
         A conforming version 1 parser <span class="normative">MUST</span> reject other
         versions unless the parser explicitly implements them. Operation arguments are
         validated by operation-specific schemas in this document.</p>
+      <p>Agent and catalog statements declare desired topology. An agent declaration
+        <span class="normative">MUST</span> include <code>workspace</code> and
+        <span class="normative">MAY</span> include <code>persona</code>,
+        <code>sessionMode</code>, and bounded host-supported options. A catalog array
+        contains agent identity names, not registration records.</p>
     </section>
 
     <section id="targets">
@@ -286,8 +312,8 @@ reference       = "$", identifier, { ".", identifier } ;</pre>
         <span class="normative">MUST NOT</span> contact a target until the first operation
         that uses it, except that planning can perform static syntax and policy checks.</p>
       <p>A <code>local</code> target identifies the host-management context of the process
-        running the DSL. Its <code>port</code> and <code>config</code> options have the
-        same meaning as the CLI. A local target with no endpoint
+        running the DSL. Its <code>port</code> option has the same meaning as the CLI.
+        A local target with no endpoint
         <span class="normative">MUST</span> derive the endpoint from the configured port
         and loopback host. A <code>remote</code> target names an absolute HTTP or HTTPS
         RepoYak base URL.</p>
@@ -298,10 +324,15 @@ reference       = "$", identifier, { ".", identifier } ;</pre>
       <pre>repoyak 1;
 
 target local = local {
-  endpoint = "http://127.0.0.1:5080",
-  config = "/home/user/.config/repoyak/host.json"
+  endpoint = "http://127.0.0.1:5080"
 };
 target remote = remote "https://agents.example.test/repoyak";
+
+agent specification = {
+  "workspace": "D:/github/spec-works/specification",
+  "sessionMode": "single"
+};
+catalog spec-works = ["specification"];
 
 let status = health(local);
 require $status.ok message "RepoYak is unavailable";
@@ -310,43 +341,77 @@ emit $catalog;</pre>
     </section>
 
     <section id="admin">
-      <h2>6. Host and Agent Administration</h2>
+      <h2>6. Desired Configuration and Reconciliation</h2>
       <h3>6.1. Operation Signatures</h3>
       <pre>health(target)
-start_host(target, {
-  "workspace"?: string,
-  "background"?: boolean,
-  "persistentTasks"?: boolean,
-  "sessionMode"?: "single" | "daily"
-})
+reconcile(target, program?)
 stop_host(target)
 list_agents(target, { "catalog"?: string })
-add_agent(target, {
-  "workspace": string,
-  "id"?: string,
-  "persona"?: string,
-  "catalog"?: string,
-  "sessionMode"?: "single" | "daily"
-})
-remove_agent(target, id, { "catalog"?: string })
 get_catalog(target, catalog?, {
   "refresh"?: boolean
 })
 get_card(target, agent_id)</pre>
       <h3>6.2. Management Semantics</h3>
-      <p><code>start_host</code> and <code>stop_host</code>
-        <span class="normative">MUST</span> be limited to a local target. A remote target
+      <p>The host reads no separate authoritative agent-registration configuration.
+        At startup, the launcher supplies the parsed DSL desired program. The host
+        <span class="normative">MUST</span> start with that desired topology and
+        <span class="normative">MUST NOT</span> reconstruct omitted agents from history
+        or another hidden registration store.</p>
+      <p><code>reconcile</code> compares the agent and catalog declarations in the
+        supplied or current program with the live topology. Its plan
+        <span class="normative">MUST</span> classify each identity as unchanged, updated,
+        restarted, added, or removed. A runner <span class="normative">MAY</span> apply
+        reconciliation to a running target or use it before starting a host. A full
+        process restart is optional and <span class="normative">MUST NOT</span> be
+        required solely to change desired topology.</p>
+      <p>An agent identity is immutable within an applied topology. Reapplying the same
+        identity <span class="normative">MUST</span> continue to resolve the same
+        task/session/history namespace. Changing its workspace
+        <span class="normative">MUST</span> be rejected unless an explicit future
+        migration operation is used. Changing mutable attributes may update or restart
+        only the affected live agent.</p>
+      <p>Agent and catalog declarations are declarative and are collected before
+        imperative operations are executed. The target and declaration set form one
+        desired program even if the source places the declarations between other
+        statements. A runner <span class="normative">MUST</span> reject duplicate agent
+        identities, duplicate catalog names, or catalog references to undeclared
+        identities before any operation executes.</p>
+      <p>If an agent is absent from a newly applied complete topology, the host
+        <span class="normative">MUST</span> stop and unregister it from live discovery.
+        This <span class="normative">MUST NOT</span> delete its workspace, sessions, tasks,
+        or history. Reintroducing the same identity binds to the prior durable history
+        only after the workspace consistency check succeeds.</p>
+      <p><code>stop_host</code> <span class="normative">MUST</span> be limited to a local
+        target. A remote target
         <span class="normative">MUST NOT</span> accept these operations unless a separately
         authenticated administrative protocol is explicitly added in a future version.</p>
-      <p><code>add_agent</code>, <code>remove_agent</code>, and <code>stop_host</code>
-        are mutating operations. A runner <span class="normative">MUST</span> require
+      <p><code>reconcile</code> and <code>stop_host</code> are mutating operations. A
+        runner <span class="normative">MUST</span> require
         approval unless its policy marks the exact operation and target as pre-approved.
-        Removing an agent <span class="normative">MUST</span> preserve its workspace,
-        sessions, and task history unless a future operation explicitly states otherwise.</p>
+        Approval for a full topology <span class="normative">MUST</span> include the
+        resolved identities and workspaces being added, removed, or restarted.</p>
       <p>Defaults for omitted administration options
-        <span class="normative">MUST</span> match the selected host version's CLI
-        defaults. A runner <span class="normative">MUST</span> include the resolved
-        effective values in its plan and audit record.</p>
+        <span class="normative">MUST</span> be defined by the DSL version, not by a
+        separately persisted config file. A runner <span class="normative">MUST</span>
+        include the resolved effective values in its plan and audit record.</p>
+      <h3>6.3. Program and Runtime API</h3>
+      <p>A library-facing implementation <span class="normative">SHOULD</span> separate
+        these phases so validation and approval cannot be bypassed:</p>
+      <pre>RepoYakProgram Parse(string source)
+RepoYakPlan PlanCommands(RepoYakProgram program)
+RepoYakResult AcceptCommands(
+    RepoYakProgram program,
+    RepoYakExecutionContext context,
+    CancellationToken cancellationToken)</pre>
+      <p><code>AcceptCommands</code> <span class="normative">MUST</span> consume a parsed
+        program, not a raw unvalidated string. It <span class="normative">MUST</span>
+        reject a plan whose approval state or source revision no longer matches. The
+        thin CLI <span class="normative">MAY</span> expose <code>grammar</code>,
+        <code>validate</code>, <code>plan</code>, and <code>apply</code>; file and stdin
+        loading are CLI concerns, not additional DSL grammars.</p>
+      <p>Existing focused commands <span class="normative">MAY</span> remain as human
+        conveniences. They <span class="normative">MUST</span> compile to the same DSL
+        operations and cannot expose a capability absent from the canonical grammar.</p>
     </section>
 
     <section id="tasks">
@@ -447,8 +512,7 @@ emit $review.artifacts as "review-artifacts";</pre>
         according to runner privacy policy but <span class="normative">MUST NOT</span>
         conceal a material change in target or workspace.</p>
       <p>The following operations are <span class="normative">MUST</span> be classified
-        as mutating: <code>start_host</code>, <code>stop_host</code>,
-        <code>add_agent</code>, <code>remove_agent</code>, <code>send</code>,
+        as mutating: <code>reconcile</code>, <code>stop_host</code>, <code>send</code>,
         <code>cancel_task</code>, <code>reply</code>, and <code>new_session</code>.
         A runner <span class="normative">MUST NOT</span> treat a prior approval as approval
         for a different target, agent, workspace, or operation.</p>
@@ -456,6 +520,30 @@ emit $review.artifacts as "review-artifacts";</pre>
         location, target identifier, operation, approval decision, start and end times,
         outcome, and the server-issued identifiers when available. Secret values and
         authorization material <span class="normative">MUST NOT</span> be included.</p>
+      <p>The runner <span class="normative">MUST</span> compute a content digest of the
+        parsed desired topology. A reconciliation audit
+        <span class="normative">MUST</span> record that digest and the previous applied
+        digest, but the host <span class="normative">MUST NOT</span> treat the saved
+        digest or a cached previous program as authority to recreate the topology after
+        restart without source supplied by the launcher or operator.</p>
+
+      <h3>10.1. CLI Entry Points</h3>
+      <p>A thin CLI profile <span class="normative">MUST</span> preserve a bootstrap
+        mechanism for these concerns:</p>
+      <pre>repoyak grammar
+repoyak validate &lt;file | -
+repoyak plan &lt;file | -
+repoyak apply &lt;file | -&gt;
+repoyak --version
+repoyak --help</pre>
+      <p><code>grammar</code> emits the versioned grammar and operation capability set.
+        <code>validate</code> performs no target I/O. <code>plan</code> emits a normalized
+        plan without mutations. <code>apply</code> parses, validates, plans, obtains any
+        required approval, and invokes the parsed-program execution API. These entry
+        points <span class="normative">MAY</span> combine startup and apply: applying a
+        program to a target that has not started <span class="normative">MUST</span>
+        start only the infrastructure needed to establish the declared topology and
+        <span class="normative">MUST</span> not load desired topology from prior state.</p>
     </section>
 
     <section id="errors">
@@ -518,6 +606,12 @@ emit $review.artifacts as "review-artifacts";</pre>
       <p>Future versions <span class="normative">SHOULD</span> preserve the header and
         statement-oriented execution model unless a replacement RFC documents the
         migration.</p>
+      <p>A migrated installation <span class="normative">MUST</span> convert any legacy
+        persisted registration file into DSL source before the stateless configuration
+        model becomes authoritative. Once converted, RepoYak
+        <span class="normative">MUST NOT</span> continue reading that registration file
+        as a source of desired state. Conversion is a one-time explicit operator action;
+        failing conversion <span class="normative">MUST</span> leave the old file unchanged.</p>
     </section>
 
     <section id="conformance">
@@ -537,6 +631,9 @@ emit $review.artifacts as "review-artifacts";</pre>
           interrupted A2A states;</li>
         <li>redact secrets and treat agent output as data;</li>
         <li>produce deterministic normalized plans for identical input and policy;</li>
+        <li>restore no desired agent topology from host-owned persistent state after
+          process restart;</li>
+        <li>reconcile a changed topology without requiring a host restart;</li>
         <li>pass the conformance cases in the following table.</li>
       </ol>
       <table class="rfc-table">
@@ -552,6 +649,11 @@ emit $review.artifacts as "review-artifacts";</pre>
           <tr><td>DSL-08</td><td>Wait timeout</td><td>Local wait ends; remote task not claimed cancelled.</td></tr>
           <tr><td>DSL-09</td><td>Agent text containing DSL syntax</td><td>Text emitted only as data; no evaluation.</td></tr>
           <tr><td>DSL-10</td><td>Unknown task state from newer server</td><td>State preserved and surfaced as opaque.</td></tr>
+          <tr><td>DSL-11</td><td>Restart with no supplied topology</td><td>No agents restored from host state.</td></tr>
+          <tr><td>DSL-12</td><td>Repeat the same desired program</td><td>Identical topology; no history or identity rotation.</td></tr>
+          <tr><td>DSL-13</td><td>Remove and later re-add an identity</td><td>History preserved and rebound after workspace verification.</td></tr>
+          <tr><td>DSL-14</td><td>Change workspace under existing identity</td><td>Rejected absent an explicit migration operation.</td></tr>
+          <tr><td>DSL-15</td><td>Apply changed mutable agent settings</td><td>Only the affected live agent is updated or restarted.</td></tr>
         </tbody>
       </table>
     </section>
