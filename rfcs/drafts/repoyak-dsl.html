@@ -408,6 +408,41 @@ get_card(target, agent_id)</pre>
         <span class="normative">MUST</span> be defined by the DSL version, not by a
         separately persisted config file. A runner <span class="normative">MUST</span>
         include the resolved effective values in its plan and audit record.</p>
+      <p>The defaults in the following table are normative for DSL version 1. A runner
+        <span class="normative">MUST NOT</span> derive a version-1 default from an
+        environment variable, machine setting, legacy config file, or previously applied
+        program. A caller can override a default only where the grammar defines an
+        explicit option.</p>
+      <table class="rfc-table">
+        <thead><tr><th>Setting</th><th>Version 1 default</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td>Local endpoint</td><td><code>http://127.0.0.1:&lt;port&gt;</code></td><td>Loopback only; no remote inference.</td></tr>
+          <tr><td>Local port</td><td><code>5080</code></td><td>Can be overridden by the target's <code>port</code>.</td></tr>
+          <tr><td>Remote endpoint</td><td>Required</td><td>No discovery, fallback, or origin guessing.</td></tr>
+          <tr><td>Agent identity</td><td>Declaration identifier</td><td>Stable namespace for routes and history.</td></tr>
+          <tr><td>Agent workspace</td><td>Required</td><td>No inference from identity or current directory.</td></tr>
+          <tr><td>Agent persona</td><td>None</td><td>No implicit custom-agent selection.</td></tr>
+          <tr><td>Session mode</td><td><code>single</code></td><td><code>daily</code> must be explicit.</td></tr>
+          <tr><td>Task/session persistence</td><td><code>true</code></td><td>Runtime history is independent of desired topology.</td></tr>
+          <tr><td>Catalog membership</td><td><code>default</code></td><td>Additional catalog membership is explicit.</td></tr>
+          <tr><td>Catalog member order</td><td>DSL declaration order</td><td>Plans and output are deterministic.</td></tr>
+          <tr><td><code>send.blocking</code></td><td><code>true</code></td><td>Non-blocking submission must be explicit.</td></tr>
+          <tr><td><code>send.stream</code></td><td><code>false</code></td><td>Streaming must be explicitly supported and selected.</td></tr>
+          <tr><td>Wait timeout</td><td><code>10m</code></td><td>Every wait remains bounded.</td></tr>
+          <tr><td>Maximum wait timeout</td><td><code>1h</code></td><td>Larger requests are validation errors.</td></tr>
+          <tr><td>Mutating retry</td><td>Disabled</td><td>No automatic replay without accepted-request evidence.</td></tr>
+          <tr><td>Idempotent read retry</td><td>One retry</td><td>Only during transient transport negotiation and within timeout.</td></tr>
+          <tr><td>Approval</td><td>Required for mutations</td><td>No source statement grants approval.</td></tr>
+          <tr><td>Redirects</td><td>Disabled</td><td>Cross-origin changes require explicit runner policy.</td></tr>
+          <tr><td>Secret delivery</td><td>Reference only</td><td>Secret values are invalid DSL source.</td></tr>
+          <tr><td>Agent removal</td><td>Stop and preserve history</td><td>History deletion requires a future explicit operation.</td></tr>
+          <tr><td>Missing startup topology</td><td>No agents</td><td>No restoration from host-owned state.</td></tr>
+          <tr><td>Reconciliation</td><td>Update affected agents</td><td>No full host restart unless required for host-wide changes.</td></tr>
+          <tr><td>History timezone</td><td>Runner's local timezone</td><td>A host must snapshot the effective value at execution.</td></tr>
+          <tr><td>Workday cutoff</td><td><code>00:00</code></td><td>Can be overridden by an explicit future host option.</td></tr>
+          <tr><td>Unknown capability</td><td>Fail closed</td><td>No silent fallback or semantic substitution.</td></tr>
+        </tbody>
+      </table>
       <h3>6.3. Program and Runtime API</h3>
       <p>A library-facing implementation <span class="normative">SHOULD</span> separate
         these phases so validation and approval cannot be bypassed:</p>
