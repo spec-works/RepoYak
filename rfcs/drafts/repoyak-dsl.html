@@ -525,6 +525,26 @@ emit $review.artifacts as "review-artifacts";</pre>
         credentials in the plan <span class="normative">SHOULD</span> be displayed
         according to runner privacy policy but <span class="normative">MUST NOT</span>
         conceal a material change in target or workspace.</p>
+      <p>The <code>approve</code> statement <span class="normative">MUST NOT</span>
+        grant authorization merely by being present in source. It is a request for the
+        runner to invoke its configured authentication and authorization workflow for
+        the identified plan operation. The optional <code>as</code> value selects an
+        explicitly supported workflow or identity profile; it does not identify an
+        authority asserted by the program.</p>
+      <p>The runner <span class="normative">MUST</span> obtain the approval decision from
+        outside the DSL execution environment. It <span class="normative">MUST</span>
+        bind the decision to the normalized plan digest, target, operation identifier,
+        resolved arguments, caller identity, and expiry. A runner
+        <span class="normative">MUST NOT</span> continue when the workflow is absent,
+        cancelled, expired, returns an identity different from the requested profile, or
+        produces a decision for a changed plan.</p>
+      <p>When no approval statement is present, the runner
+        <span class="normative">MAY</span> invoke a configured approval workflow after
+        presenting the plan. When an approval statement is present, it
+        <span class="normative">MUST</span> be treated as a request to perform that
+        workflow, not as evidence that the workflow succeeded. The source document has
+        no syntax for supplying an approval token, credential, authorization code, or
+        callback response.</p>
       <p>The following operations are <span class="normative">MUST</span> be classified
         as mutating: <code>reconcile</code>, <code>stop_host</code>, <code>send</code>,
         <code>cancel_task</code>, <code>reply</code>, and <code>new_session</code>.
@@ -668,6 +688,8 @@ repoyak --help</pre>
           <tr><td>DSL-13</td><td>Remove and later re-add an identity</td><td>History preserved and rebound after workspace verification.</td></tr>
           <tr><td>DSL-14</td><td>Change workspace under existing identity</td><td>Rejected absent an explicit migration operation.</td></tr>
           <tr><td>DSL-15</td><td>Apply changed mutable agent settings</td><td>Only the affected live agent is updated or restarted.</td></tr>
+          <tr><td>DSL-16</td><td>Program contains `approve` without a runner approval</td><td>Authentication workflow is invoked, but the mutation remains blocked.</td></tr>
+          <tr><td>DSL-17</td><td>Approval plan digest changes</td><td>Decision is rejected and the approval workflow restarts.</td></tr>
         </tbody>
       </table>
     </section>
