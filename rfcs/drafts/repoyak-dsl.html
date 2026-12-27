@@ -123,6 +123,13 @@
       <p>This is a work-in-progress implementation specification for RepoYak. It is not
         an IETF publication, does not represent IETF consensus, and does not replace the
         A2A, AI Catalog, Agent Skills, or Copilot SDK specifications.</p>
+      <p>When published, this document is intended to replace
+        <a href="../published/rfc-0001.html">RFC-0001, RepoYak A2A Agent Host</a>.
+        RFC-0001 remains the governing host contract until that publication occurs. The
+        replacement removes RepoYak-owned persistence of desired registrations and
+        makes an accepted DSL program the sole desired-topology input. Task, session,
+        and other runtime history remains durable and is bound to the DSL-supplied
+        immutable agent identity.</p>
       <div class="boilerplate">
         <h2>Requirement Levels</h2>
         <p>The terms <span class="normative">MUST</span>,
@@ -169,6 +176,13 @@
         <li>implicit host discovery outside a target explicitly selected by the document or runner;</li>
         <li>secret values, bearer tokens, or private keys.</li>
       </ul>
+      <p>Because the DSL is a replacement host-control contract, requirements inherited
+        from RFC-0001 <span class="normative">MUST NOT</span> be treated as additional
+        desired-state requirements. Before publication, this draft
+        <span class="normative">MUST</span> be complete enough to replace the host
+        requirements governed by RFC-0001, including unchanged requirements retained
+        from that document. Until then, this draft is design input only and does not
+        change an RFC-0001 conforming implementation.</p>
       <p>Implementations <span class="normative">MAY</span> offer adapters for the CLI,
         public .NET API, or HTTP A2A interfaces. Those adapters <span class="normative">MUST</span>
         compile to the same parsed program and preserve the observable semantics of this
