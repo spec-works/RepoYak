@@ -95,7 +95,7 @@
       <span>Expires: 23 June 2027</span>
     </div>
     <h1>RepoYak Workflow DSL</h1>
-    <p class="subtitle">A deterministic language for host administration and A2A work</p>
+    <p class="subtitle">A deterministic language for RepoYak host control</p>
   </header>
 
   <main itemscope itemtype="https://schema.org/TechArticle">
@@ -104,18 +104,17 @@
 
     <section id="abstract">
       <h2>Abstract</h2>
-      <p>This document specifies a domain-specific language for describing work performed
-        against RepoYak. The DSL is the canonical syntax for both desired host
-        configuration and accepted runtime commands. The same source language can define
-        agents and catalogs, be supplied at startup, or reconcile a running host. It can
-        also inspect catalog and agent state, start A2A work, resume or cancel tasks,
-        rotate sessions, and collect results. Its execution model is sequential, bounded,
-        auditable, and non-Turing-complete.</p>
+      <p>This document specifies a domain-specific language for controlling RepoYak
+        hosts. The DSL is the canonical syntax for desired host configuration and
+        accepted host-control commands. The same source language can define agents and
+        catalogs, be supplied at startup, reconcile a running host, inspect catalog and
+        agent state, rotate RepoYak sessions, and collect results. Its execution model is
+        sequential, bounded, auditable, and non-Turing-complete.</p>
       <p>RepoYak's desired agent topology is not host-owned persistent application
         state. The host <span class="normative">MUST</span> derive that topology from the
-        accepted DSL and retain only live runtime state plus task, session, and audit
-        data that must survive process replacement. No second JSON, CLI, or library
-        representation is authoritative for desired configuration.</p>
+        accepted DSL and retain only live runtime state plus session and audit data that
+        must survive process replacement. No second JSON, CLI, or library representation
+        is authoritative for desired configuration.</p>
     </section>
 
     <section id="status">
@@ -127,9 +126,8 @@
         <a href="../published/rfc-0001.html">RFC-0001, RepoYak A2A Agent Host</a>.
         RFC-0001 remains the governing host contract until that publication occurs. The
         replacement removes RepoYak-owned persistence of desired registrations and
-        makes an accepted DSL program the sole desired-topology input. Task, session,
-        and other runtime history remains durable and is bound to the DSL-supplied
-        immutable agent identity.</p>
+        makes an accepted DSL program the sole desired-topology input. Runtime history
+        remains durable and is bound to the DSL-supplied immutable agent identity.</p>
       <div class="boilerplate">
         <h2>Requirement Levels</h2>
         <p>The terms <span class="normative">MUST</span>,
@@ -148,7 +146,7 @@
         <li><a href="#grammar">Grammar</a></li>
         <li><a href="#targets">Targets and Discovery</a></li>
         <li><a href="#admin">Desired Configuration and Reconciliation</a></li>
-        <li><a href="#tasks">A2A Tasks and Sessions</a></li>
+        <li><a href="#sessions">RepoYak Session Control</a></li>
         <li><a href="#values">Values, Variables, and References</a></li>
         <li><a href="#control">Control and Bounded Execution</a></li>
         <li><a href="#approval">Approval and Audit</a></li>
@@ -162,14 +160,16 @@
 
     <section id="scope">
       <h2>1. Scope and Non-Goals</h2>
-      <p>The DSL is an orchestration and interaction format for a RepoYak host. It defines
-        desired host topology, operations corresponding to catalog and agent discovery,
-        A2A task lifecycle operations, agent input replies, session rotation, and result
-        collection. A document supplied as desired configuration is declarative; command
-        statements in the same language are imperative and are executed in source order.</p>
+      <p>The DSL is a control-plane format for a RepoYak host. It defines desired host
+        topology, operations corresponding to catalog and agent discovery, host session
+        rotation, and result collection. A document supplied as desired configuration is
+        declarative; command statements in the same language are imperative and are
+        executed in source order.</p>
       <p>The DSL <span class="normative">MUST NOT</span> define:</p>
       <ul>
         <li>a new A2A protocol, agent-card format, task state, or AI Catalog format;</li>
+        <li>A2A task submission, retrieval, listing, subscription, cancellation, or
+          input-reply operations;</li>
         <li>arbitrary code execution, filesystem access, shell expansion, or package loading;</li>
         <li>an inference prompt language or model-specific tool syntax;</li>
         <li>remote host installation, operating-system service management, or credential retrieval;</li>
@@ -184,9 +184,9 @@
         from that document. Until then, this draft is design input only and does not
         change an RFC-0001 conforming implementation.</p>
       <p>Implementations <span class="normative">MAY</span> offer adapters for the CLI,
-        public .NET API, or HTTP A2A interfaces. Those adapters <span class="normative">MUST</span>
-        compile to the same parsed program and preserve the observable semantics of this
-        document. A legacy CLI command or library request
+        public .NET API, or RepoYak management interfaces. Those adapters
+        <span class="normative">MUST</span> compile to the same parsed program and preserve
+        the observable semantics of this document. A legacy CLI command or library request
         <span class="normative">MUST NOT</span> introduce semantics that cannot be
         represented by the DSL.</p>
     </section>
@@ -200,8 +200,8 @@
         <dd>The declarations and commands that a caller supplies as the authoritative
           desired topology for a host application.</dd>
         <dt>Runtime state</dt>
-        <dd>Live process facts, task and session continuity data, history, audit records,
-          and health state. Runtime state is not used to reconstruct the desired agent
+        <dd>Live process facts, session continuity data, history, audit records, and
+          health state. Runtime state is not used to reconstruct the desired agent
           topology.</dd>
         <dt>Runner</dt>
         <dd>The process that parses, validates, plans, approves, and executes a document.</dd>
@@ -211,22 +211,14 @@
         <dt>Operation</dt>
         <dd>One read or mutation performed through a CLI, library, or network adapter.</dd>
         <dt>Handle</dt>
-        <dd>An immutable result reference produced by discovery, administration, or task
-          submission.</dd>
-        <dt>Task handle</dt>
-        <dd>A target-scoped handle containing the A2A task identifier and, when present,
-          context identifier.</dd>
+        <dd>An immutable result reference produced by discovery or host administration.</dd>
         <dt>Plan</dt>
         <dd>An ordered list of validated operations and approval requirements produced
           before execution.</dd>
         <dt>Identity</dt>
         <dd>The immutable string selected in an agent declaration and used as the
-          namespace for its sessions, tasks, history, cards, and routes.</dd>
+          namespace for its sessions, history, cards, and routes.</dd>
       </dl>
-      <p>A task state is represented using the A2A state names carried by the underlying
-        task. A DSL implementation <span class="normative">MUST</span> preserve unknown
-        state names as opaque values rather than rejecting a task returned by a newer
-        A2A-compatible host.</p>
     </section>
 
     <section id="syntax">
@@ -253,7 +245,7 @@
           <tr><td>Duration</td><td><code>30s</code>, <code>2m30s</code></td><td>Positive total duration.</td></tr>
           <tr><td>Array</td><td><code>["a", "b"]</code></td><td>Same element type unless used in an unconstrained object.</td></tr>
           <tr><td>Object</td><td><code>{ "key": "value" }</code></td><td>JSON shape; duplicate keys are invalid.</td></tr>
-          <tr><td>Reference</td><td><code>$task.id</code></td><td>Refers to a previously bound result.</td></tr>
+          <tr><td>Reference</td><td><code>$status.ok</code></td><td>Refers to a previously bound result.</td></tr>
         </tbody>
       </table>
     </section>
@@ -290,18 +282,11 @@ expression      = literal
 operation-statement = operation-call, ";" ;
 operation-call  = operation-name, "(", identifier, [ ",", operation-arguments ], ")" ;
 operation-name  = "health" | "list_agents" | "get_catalog" | "get_card"
-                | "reconcile" | "stop_host"
-                | "send" | "get_task" | "list_tasks" | "cancel_task"
-                | "subscribe" | "reply" | "new_session" ;
+                | "reconcile" | "stop_host" | "new_session" ;
 operation-arguments = value, { ",", value } ;
 
-control-statement = approval-statement | await-statement | require-statement ;
+control-statement = approval-statement | require-statement ;
 approval-statement = "approve", identifier, [ "as", string ], ";" ;
-await-statement = "await", reference, "where", "{",
-                  [ await-option, { ",", await-option } ], "}", ";" ;
-await-option    = "state", "=", string
-                | "terminal", "=", boolean
-                | "timeout", "=", duration ;
 require-statement = "require", expression, ";"
                   | "require", expression, "message", string, ";" ;
 emit-statement  = "emit", expression, [ "as", string ], ";" ;
@@ -334,7 +319,9 @@ reference       = "$", identifier, { ".", identifier } ;</pre>
       <p>A runner <span class="normative">MUST</span> use RepoYak or A2A discovery from the
         selected target and <span class="normative">MUST NOT</span> synthesize an agent-card
         capability from a local registration record. A catalog document is read through
-        <code>get_catalog</code>; an agent card through <code>get_card</code>.</p>
+        <code>get_catalog</code>; an agent card through <code>get_card</code>. Interacting
+        with an agent after discovery is outside this DSL and <span class="normative">MUST</span>
+        use an A2A client.</p>
       <pre>repoyak 1;
 
 target local = local {
@@ -378,9 +365,9 @@ get_card(target, agent_id)</pre>
         reconciliation to a running target or use it before starting a host. A full
         process restart is optional and <span class="normative">MUST NOT</span> be
         required solely to change desired topology.</p>
-      <p>An agent identity is immutable within an applied topology. Reapplying the same
-        identity <span class="normative">MUST</span> continue to resolve the same
-        task/session/history namespace. Changing its workspace
+      <p>An agent identity is immutable within an applied topology. Reapplying the       same
+      identity <span class="normative">MUST</span> continue to resolve the same
+      session/history namespace. Changing its workspace
         <span class="normative">MUST</span> be rejected unless an explicit future
         migration operation is used. Changing mutable attributes may update or restart
         only the affected live agent.</p>
@@ -392,7 +379,7 @@ get_card(target, agent_id)</pre>
         identities before any operation executes.</p>
       <p>If an agent is absent from a newly applied complete topology, the host
         <span class="normative">MUST</span> stop and unregister it from live discovery.
-        This <span class="normative">MUST NOT</span> delete its workspace, sessions, tasks,
+        This <span class="normative">MUST NOT</span> delete its workspace, sessions,
         or history. Reintroducing the same identity binds to the prior durable history
         only after the workspace consistency check succeeds.</p>
       <p><code>stop_host</code> <span class="normative">MUST</span> be limited to a local
@@ -423,13 +410,9 @@ get_card(target, agent_id)</pre>
           <tr><td>Agent workspace</td><td>Required</td><td>No inference from identity or current directory.</td></tr>
           <tr><td>Agent persona</td><td>None</td><td>No implicit custom-agent selection.</td></tr>
           <tr><td>Session mode</td><td><code>single</code></td><td><code>daily</code> must be explicit.</td></tr>
-          <tr><td>Task/session persistence</td><td><code>true</code></td><td>Runtime history is independent of desired topology.</td></tr>
+          <tr><td>Session persistence</td><td><code>true</code></td><td>Runtime history is independent of desired topology.</td></tr>
           <tr><td>Catalog membership</td><td><code>default</code></td><td>Additional catalog membership is explicit.</td></tr>
           <tr><td>Catalog member order</td><td>DSL declaration order</td><td>Plans and output are deterministic.</td></tr>
-          <tr><td><code>send.blocking</code></td><td><code>true</code></td><td>Non-blocking submission must be explicit.</td></tr>
-          <tr><td><code>send.stream</code></td><td><code>false</code></td><td>Streaming must be explicitly supported and selected.</td></tr>
-          <tr><td>Wait timeout</td><td><code>10m</code></td><td>Every wait remains bounded.</td></tr>
-          <tr><td>Maximum wait timeout</td><td><code>1h</code></td><td>Larger requests are validation errors.</td></tr>
           <tr><td>Mutating retry</td><td>Disabled</td><td>No automatic replay without accepted-request evidence.</td></tr>
           <tr><td>Idempotent read retry</td><td>One retry</td><td>Only during transient transport negotiation and within timeout.</td></tr>
           <tr><td>Approval</td><td>Required for mutations</td><td>No source statement grants approval.</td></tr>
@@ -463,75 +446,18 @@ RepoYakResult AcceptCommands(
         operations and cannot expose a capability absent from the canonical grammar.</p>
     </section>
 
-    <section id="tasks">
-      <h2>7. A2A Tasks and Sessions</h2>
-      <h3>7.1. Operation Signatures</h3>
-      <pre>send(target, {
-  "agent": string,
-  "message": string,
-  "taskId"?: string,
-  "contextId"?: string,
-  "outputModes"?: [string],
-  "blocking"?: boolean,
-  "stream"?: boolean
-})
-get_task(target, agent, task_id)
-list_tasks(target, agent, { "contextId"?: string, "status"?: string })
-cancel_task(target, agent, task_id)
-subscribe(target, agent, task_id)
-reply(target, agent, task_id, {
-  "message": string,
-  "contextId"?: string
-})
-new_session(target, agent)</pre>
-      <p><code>send</code> creates a new task or continues the identified task or context
-        according to the A2A protocol. The runner <span class="normative">MUST</span>
-        preserve the task and context identifiers returned by the server. It
-        <span class="normative">MUST NOT</span> infer a task identity from message text.</p>
-      <p>If <code>blocking</code> is false, execution returns immediately after the
-        server acknowledges the request. The default is true. If <code>stream</code> is
-        true, the runner <span class="normative">MUST</span> use a streaming-capable A2A
-        interface and consume all events until a terminal or interrupted state.</p>
-      <p><code>subscribe</code> follows the A2A task subscription operation and
-        <span class="normative">MUST</span> return or forward an
-        <code>text/event-stream</code> response containing A2A stream events. The runner
-        <span class="normative">MUST NOT</span> re-encode the event stream as an agent
-        message or synthesize events that the server did not send.</p>
-      <p>The subscription result <span class="normative">MUST</span> expose:</p>
-      <ul>
-        <li>the target and agent identity;</li>
-        <li>the subscribed task and context identifiers;</li>
-        <li>the response media type;</li>
-        <li>each A2A event as an ordered, individually attributable stream item;</li>
-        <li>the final task state and the reason the stream ended.</li>
-      </ul>
-      <p>The stream ends when the task reaches a terminal state, becomes interrupted
-        by A2A input or authentication requirements, the caller cancels the local
-        subscription, or the effective timeout expires. A stream ending for a local
-        reason <span class="normative">MUST NOT</span> be represented as a completed or
-        server-cancelled task. A later subscription or <code>get_task</code>
-        <span class="normative">MAY</span> retrieve the task's current state.</p>
-      <p>A runner <span class="normative">MUST</span> preserve A2A event order and server
-        event identifiers. It <span class="normative">MAY</span> apply output redaction
-        policy to event payloads, but <span class="normative">MUST</span> retain enough
-        transport metadata to distinguish task state, progress, message, artifact,
-        input-required, and error events. A malformed event stream is a protocol error;
-        it <span class="normative">MUST NOT</span> be treated as an empty subscription.</p>
-      <p>When an <code>emit</code> statement consumes a subscription result, the default
-        emitted representation <span class="normative">SHOULD</span> retain the
-        content type and include the ordered events. A text-oriented runner
-        <span class="normative">MAY</span> forward the original event stream directly.</p>
+    <section id="sessions">
+      <h2>7. RepoYak Session Control</h2>
+      <h3>7.1. Operation Signature</h3>
+      <pre>new_session(target, agent)</pre>
       <p><code>new_session</code> is a host extension corresponding to RepoYak's explicit
         session-rotation behavior. It <span class="normative">MUST NOT</span> be represented
         as a raw model slash command. A runner that cannot prove host support
         <span class="normative">MUST</span> fail before sending the operation.</p>
-      <h3>7.2. Interrupted Work</h3>
-      <p>An input-required or authentication-required task is an interrupted task, not
-        a successful completed task. The runner <span class="normative">MUST</span>
-        preserve the task's request metadata and make it available to a subsequent
-        approved <code>reply</code>. It <span class="normative">MUST NOT</span>
-        automatically submit credentials, authorization codes, callback URLs, or answers
-        to prompts on behalf of the caller.</p>
+      <p>Session rotation replaces the active RepoYak session for the named agent while
+        preserving the agent's immutable identity, workspace, and durable history. It
+        <span class="normative">MUST NOT</span> send a message, subscribe to A2A work, or
+        otherwise act as an A2A task operation.</p>
     </section>
 
     <section id="values">
@@ -539,26 +465,15 @@ new_session(target, agent)</pre>
       <p>Bindings created by <code>let</code> are immutable and unique within a document.
         A runner <span class="normative">MUST</span> reject rebinding and references to
         later statements.</p>
-      <p>Handles are opaque values with stable, documented projections. A task handle
-        exposes at least <code>id</code>, <code>contextId</code>, <code>target</code>,
-        <code>agent</code>, <code>state</code>, <code>messages</code>,
-        <code>artifacts</code>, and <code>updatedAt</code>. Missing optional fields
-        <span class="normative">MUST</span> resolve to <code>null</code>.</p>
+      <p>Handles are opaque values with stable, documented projections. Each operation
+        <span class="normative">MUST</span> define the fields that it exposes. Missing
+        optional fields <span class="normative">MUST</span> resolve to
+        <code>null</code>.</p>
       <p>A runner <span class="normative">MAY</span> expose transport-specific raw data
         only under a distinct <code>raw</code> property. Normative control operations
         <span class="normative">MUST NOT</span> depend on that property.</p>
-      <pre>let review = send(local, {
-  "agent": "specification",
-  "message": "Review the current public API contract.",
-  "outputModes": ["text/markdown"],
-  "blocking": false
-});
-
-await $review where {
-  "state": "completed",
-  "timeout": 10m
-};
-emit $review.artifacts as "review-artifacts";</pre>
+      <pre>let catalog = get_catalog(local, "spec-works");
+emit $catalog;</pre>
       <p>The implementation <span class="normative">MUST</span> treat emitted text as data.
         It <span class="normative">MUST NOT</span> reinterpret emitted agent output as DSL
         instructions.</p>
@@ -569,44 +484,11 @@ emit $review.artifacts as "review-artifacts";</pre>
       <p>Statements execute in source order. The DSL does not define loops, recursion,
         exception handlers, general functions, or dynamic operation construction. A
         runner <span class="normative">MUST</span> reject constructs outside the grammar.</p>
-      <p>Every waitable operation <span class="normative">MUST</span> have an effective
-        timeout. A runner <span class="normative">MUST</span> apply a finite default no
-        greater than one hour when <code>timeout</code> is omitted. A timeout
-        <span class="normative">MUST</span> cancel the client wait but
-        <span class="normative">MUST NOT</span> imply that a remote task was cancelled.</p>
-      <p><code>await</code> polls or subscribes until its condition is true, the task
-        becomes terminal without matching the requested state, the task becomes
-        interrupted, or the timeout expires. If the task reaches a terminal state other
-        than a requested state, execution <span class="normative">MUST</span> fail with
-        the observed task state.</p>
-      <h3>9.1. Symbolic Plans and Runtime Continuations</h3>
-      <p>Planning <span class="normative">MUST</span> support references to values
-        produced by earlier statements. A plan <span class="normative">MUST</span>
-        represent an unresolved runtime value symbolically, such as
-        <code>&lt;runtime:$review.id&gt;</code>. It <span class="normative">MUST NOT</span>
-        invent, guess, or request that value from the target during static planning.</p>
-      <p>Each operation with unresolved runtime values creates a runtime checkpoint. A
-        checkpoint contains the operation's symbolic plan, the source statement,
-        required value types, dependency handle, mutation classification, and the
-        original normalized program digest. Before crossing the checkpoint, the runner
-        <span class="normative">MUST</span> verify that every value came from the named
-        preceding statement's structured result and has the required type.</p>
-      <p>A runner <span class="normative">MUST NOT</span> resolve symbolic values from
-        message or artifact text, model output, target error text, or an unrelated
-        operation. It <span class="normative">MUST</span> stop with a validation failure
-        if a dependency is missing, was not produced, or has an incompatible shape.</p>
-      <p>At a runtime checkpoint, a mutating operation
-        <span class="normative">MUST</span> be presented again with its fully resolved
-        arguments. Its approval is bound to both the original program digest and a
-        normalized runtime-operation digest containing target, agent, operation, and
-        resolved identifiers and arguments. A static approval of a symbolic operation
-        is not sufficient; the runner <span class="normative">MUST</span> obtain the
-        checkpoint decision after resolution unless a policy has explicitly pre-approved
-        the exact runtime binding rule.</p>
-      <p>A read-only checkpoint <span class="normative">MAY</span> proceed without a
-        new approval after its values are validated. If the resolved operation changes
-        relative to the symbolic plan in any material field, the runner
-        <span class="normative">MUST</span> fail closed and restart planning.</p>
+      <p>Every host operation <span class="normative">MUST</span> have an effective
+        timeout supplied by runner policy or the selected adapter. A timeout
+        <span class="normative">MUST</span> cancel the client operation but
+        <span class="normative">MUST NOT</span> imply that an accepted host mutation did
+        or did not take effect.</p>
     </section>
 
     <section id="approval">
@@ -630,10 +512,11 @@ emit $review.artifacts as "review-artifacts";</pre>
         <span class="normative">MUST NOT</span> continue when the workflow is absent,
         cancelled, expired, returns an identity different from the requested profile, or
         produces a decision for a changed plan.</p>
-      <p>For a runtime checkpoint, the approval decision is additionally bound to the
-        runtime-operation digest described in Section 9.1. A decision for one resolved
-        task identifier <span class="normative">MUST NOT</span> authorize the same
-        symbolic operation with a different task, context, agent, target, or argument.</p>
+      <p>If an operation argument is a reference, approval
+        <span class="normative">MUST</span> be bound after the reference has been
+        validated and its value resolved. A decision for one resolved value
+        <span class="normative">MUST NOT</span> authorize the same operation with a
+        different value, agent, target, or argument.</p>
       <p>When no approval statement is present, the runner
         <span class="normative">MAY</span> invoke a configured approval workflow after
         presenting the plan. When an approval statement is present, it
@@ -642,8 +525,8 @@ emit $review.artifacts as "review-artifacts";</pre>
         no syntax for supplying an approval token, credential, authorization code, or
         callback response.</p>
       <p>The following operations are <span class="normative">MUST</span> be classified
-        as mutating: <code>reconcile</code>, <code>stop_host</code>, <code>send</code>,
-        <code>cancel_task</code>, <code>reply</code>, and <code>new_session</code>.
+        as mutating: <code>reconcile</code>, <code>stop_host</code>, and
+        <code>new_session</code>.
         A runner <span class="normative">MUST NOT</span> treat a prior approval as approval
         for a different target, agent, workspace, or operation.</p>
       <p>An audit event <span class="normative">MUST</span> include script version, source
@@ -686,9 +569,8 @@ repoyak --help</pre>
           <tr><td>Validation</td><td>Identify the statement and invalid field; execute no operation.</td></tr>
           <tr><td>Approval denied</td><td>Stop before the affected operation; preserve completed operations.</td></tr>
           <tr><td>Target unavailable</td><td>Report target and endpoint; do not fall back to another host.</td></tr>
-          <tr><td>Conflict</td><td>Report the conflicting registration or task; do not reinterpret as success.</td></tr>
-          <tr><td>Interrupted</td><td>Return the A2A input/authentication state and task identity for explicit reply.</td></tr>
-          <tr><td>Timeout</td><td>Report whether cancellation was client-local or server-confirmed.</td></tr>
+          <tr><td>Conflict</td><td>Report the conflicting registration; do not reinterpret as success.</td></tr>
+          <tr><td>Timeout</td><td>Report that the client stopped waiting and that the mutation outcome is unknown.</td></tr>
           <tr><td>Transport/protocol</td><td>Preserve the remote status or protocol diagnostic without exposing credentials.</td></tr>
         </tbody>
       </table>
@@ -714,9 +596,9 @@ repoyak --help</pre>
         <li>Scripts <span class="normative">MUST</span> use canonical <code>secret://</code>
           references where a future operation needs host-provided credentials; the
           reference itself authorizes no value retrieval.</li>
-        <li>Task messages and artifacts <span class="normative">MAY</span> contain
-          sensitive workspace material. Logs <span class="normative">MUST</span> support
-          redaction of message bodies while retaining operation and identifier metadata.</li>
+        <li>Host operation results <span class="normative">MAY</span> contain sensitive
+          workspace material. Logs <span class="normative">MUST</span> support redaction
+          of result bodies while retaining operation and identifier metadata.</li>
         <li>A runner <span class="normative">MUST NOT</span> evaluate host- or agent-supplied
           text as DSL syntax, file paths, URLs to fetch, or approval decisions.</li>
       </ul>
@@ -751,15 +633,13 @@ repoyak --help</pre>
         <li>parse the normative grammar and reject every undocumented construct;</li>
         <li>support string escaping, duration validation, immutable references, and
           duplicate-object-key rejection;</li>
-        <li>produce a complete dry-run plan without contacting a target, using typed
-          symbolic references for results unavailable until execution;</li>
-        <li>map each operation to a CLI, library, or A2A operation without inventing
+        <li>produce a complete dry-run plan without contacting a target and validate
+          every reference before its value is used;</li>
+        <li>map each operation to a documented RepoYak control-plane API without inventing
           a new network protocol;</li>
-        <li>preserve target, task, and context identity across send, resume, subscribe,
-          cancel, and reply operations;</li>
+        <li>preserve target and agent identity across every operation;</li>
         <li>classify and enforce approval for all listed mutations;</li>
-        <li>bound waits, distinguish local timeout from remote cancellation, and expose
-          interrupted A2A states;</li>
+        <li>bound operations and distinguish client timeout from confirmed host outcome;</li>
         <li>redact secrets and treat agent output as data;</li>
         <li>produce deterministic normalized plans for identical input and policy;</li>
         <li>restore no desired agent topology from host-owned persistent state after
@@ -775,24 +655,19 @@ repoyak --help</pre>
           <tr><td>DSL-03</td><td>Local and remote target resolution</td><td>Stable target identity and endpoint; no silent fallback.</td></tr>
           <tr><td>DSL-04</td><td>Catalog and card discovery</td><td>Underlying RepoYak/A2A documents preserved.</td></tr>
           <tr><td>DSL-05</td><td>Unapproved mutation</td><td>Plan reports operation; execution stops before it.</td></tr>
-          <tr><td>DSL-06</td><td>Task submission and resume</td><td>Task and context identifiers preserved.</td></tr>
-          <tr><td>DSL-07</td><td>Interrupted task</td><td>Explicit input/auth state exposed; no automatic credential submission.</td></tr>
-          <tr><td>DSL-08</td><td>Wait timeout</td><td>Local wait ends; remote task not claimed cancelled.</td></tr>
-          <tr><td>DSL-09</td><td>Agent text containing DSL syntax</td><td>Text emitted only as data; no evaluation.</td></tr>
-          <tr><td>DSL-10</td><td>Unknown task state from newer server</td><td>State preserved and surfaced as opaque.</td></tr>
-          <tr><td>DSL-11</td><td>Restart with no supplied topology</td><td>No agents restored from host state.</td></tr>
-          <tr><td>DSL-12</td><td>Repeat the same desired program</td><td>Identical topology; no history or identity rotation.</td></tr>
-          <tr><td>DSL-13</td><td>Remove and later re-add an identity</td><td>History preserved and rebound after workspace verification.</td></tr>
-          <tr><td>DSL-14</td><td>Change workspace under existing identity</td><td>Rejected absent an explicit migration operation.</td></tr>
-          <tr><td>DSL-15</td><td>Apply changed mutable agent settings</td><td>Only the affected live agent is updated or restarted.</td></tr>
-          <tr><td>DSL-16</td><td>Program contains `approve` without a runner approval</td><td>Authentication workflow is invoked, but the mutation remains blocked.</td></tr>
-          <tr><td>DSL-17</td><td>Approval plan digest changes</td><td>Decision is rejected and the approval workflow restarts.</td></tr>
-          <tr><td>DSL-18</td><td>Mutation uses a preceding task's structured ID</td><td>Plan is symbolic, value is type-checked at a checkpoint, and approval binds the resolved task.</td></tr>
-          <tr><td>DSL-19</td><td>Agent output contains a task-like string</td><td>String cannot satisfy a symbolic task identity reference.</td></tr>
-          <tr><td>DSL-20</td><td>Resolved checkpoint target or task changes</td><td>Prior approval is rejected; execution stops or replans.</td></tr>
-          <tr><td>DSL-21</td><td>A2A subscription reaches a terminal task state</td><td>Ordered events are returned with `text/event-stream` semantics and final state.</td></tr>
-          <tr><td>DSL-22</td><td>Subscription ends locally by timeout or cancellation</td><td>Result distinguishes local termination from server task cancellation.</td></tr>
-          <tr><td>DSL-23</td><td>Malformed subscription event</td><td>Protocol error; no success-shaped or empty result.</td></tr>
+          <tr><td>DSL-06</td><td>Rotate an agent session</td><td>Agent identity and durable history remain unchanged.</td></tr>
+          <tr><td>DSL-07</td><td>Agent or host result contains DSL syntax</td><td>Text is emitted only as data; no evaluation occurs.</td></tr>
+          <tr><td>DSL-08</td><td>Host operation times out</td><td>Client wait ends; mutation outcome is not inferred.</td></tr>
+          <tr><td>DSL-09</td><td>Restart with no supplied topology</td><td>No agents are restored from host state.</td></tr>
+          <tr><td>DSL-10</td><td>Repeat the same desired program</td><td>Identical topology; no history or identity rotation.</td></tr>
+          <tr><td>DSL-11</td><td>Remove and later re-add an identity</td><td>History is preserved and rebound after workspace verification.</td></tr>
+          <tr><td>DSL-12</td><td>Change workspace under existing identity</td><td>Rejected absent an explicit migration operation.</td></tr>
+          <tr><td>DSL-13</td><td>Apply changed mutable agent settings</td><td>Only the affected live agent is updated or restarted.</td></tr>
+          <tr><td>DSL-14</td><td>Program contains `approve` without a runner approval</td><td>Authentication workflow is invoked, but the mutation remains blocked.</td></tr>
+          <tr><td>DSL-15</td><td>Approval plan digest changes</td><td>Decision is rejected and the approval workflow restarts.</td></tr>
+          <tr><td>DSL-16</td><td>Mutation uses a preceding result field</td><td>Value is type-checked before use, and approval binds the resolved value.</td></tr>
+          <tr><td>DSL-17</td><td>Unstructured host output resembles an identifier</td><td>Text alone cannot satisfy an identity reference.</td></tr>
+          <tr><td>DSL-18</td><td>Resolved target or identity changes</td><td>Prior approval is rejected; execution stops or replans.</td></tr>
         </tbody>
       </table>
     </section>
