@@ -492,6 +492,35 @@ new_session(target, agent)</pre>
         server acknowledges the request. The default is true. If <code>stream</code> is
         true, the runner <span class="normative">MUST</span> use a streaming-capable A2A
         interface and consume all events until a terminal or interrupted state.</p>
+      <p><code>subscribe</code> follows the A2A task subscription operation and
+        <span class="normative">MUST</span> return or forward an
+        <code>text/event-stream</code> response containing A2A stream events. The runner
+        <span class="normative">MUST NOT</span> re-encode the event stream as an agent
+        message or synthesize events that the server did not send.</p>
+      <p>The subscription result <span class="normative">MUST</span> expose:</p>
+      <ul>
+        <li>the target and agent identity;</li>
+        <li>the subscribed task and context identifiers;</li>
+        <li>the response media type;</li>
+        <li>each A2A event as an ordered, individually attributable stream item;</li>
+        <li>the final task state and the reason the stream ended.</li>
+      </ul>
+      <p>The stream ends when the task reaches a terminal state, becomes interrupted
+        by A2A input or authentication requirements, the caller cancels the local
+        subscription, or the effective timeout expires. A stream ending for a local
+        reason <span class="normative">MUST NOT</span> be represented as a completed or
+        server-cancelled task. A later subscription or <code>get_task</code>
+        <span class="normative">MAY</span> retrieve the task's current state.</p>
+      <p>A runner <span class="normative">MUST</span> preserve A2A event order and server
+        event identifiers. It <span class="normative">MAY</span> apply output redaction
+        policy to event payloads, but <span class="normative">MUST</span> retain enough
+        transport metadata to distinguish task state, progress, message, artifact,
+        input-required, and error events. A malformed event stream is a protocol error;
+        it <span class="normative">MUST NOT</span> be treated as an empty subscription.</p>
+      <p>When an <code>emit</code> statement consumes a subscription result, the default
+        emitted representation <span class="normative">SHOULD</span> retain the
+        content type and include the ordered events. A text-oriented runner
+        <span class="normative">MAY</span> forward the original event stream directly.</p>
       <p><code>new_session</code> is a host extension corresponding to RepoYak's explicit
         session-rotation behavior. It <span class="normative">MUST NOT</span> be represented
         as a raw model slash command. A runner that cannot prove host support
@@ -761,6 +790,9 @@ repoyak --help</pre>
           <tr><td>DSL-18</td><td>Mutation uses a preceding task's structured ID</td><td>Plan is symbolic, value is type-checked at a checkpoint, and approval binds the resolved task.</td></tr>
           <tr><td>DSL-19</td><td>Agent output contains a task-like string</td><td>String cannot satisfy a symbolic task identity reference.</td></tr>
           <tr><td>DSL-20</td><td>Resolved checkpoint target or task changes</td><td>Prior approval is rejected; execution stops or replans.</td></tr>
+          <tr><td>DSL-21</td><td>A2A subscription reaches a terminal task state</td><td>Ordered events are returned with `text/event-stream` semantics and final state.</td></tr>
+          <tr><td>DSL-22</td><td>Subscription ends locally by timeout or cancellation</td><td>Result distinguishes local termination from server task cancellation.</td></tr>
+          <tr><td>DSL-23</td><td>Malformed subscription event</td><td>Protocol error; no success-shaped or empty result.</td></tr>
         </tbody>
       </table>
     </section>
