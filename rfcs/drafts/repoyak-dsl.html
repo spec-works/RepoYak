@@ -515,6 +515,34 @@ emit $review.artifacts as "review-artifacts";</pre>
         interrupted, or the timeout expires. If the task reaches a terminal state other
         than a requested state, execution <span class="normative">MUST</span> fail with
         the observed task state.</p>
+      <h3>9.1. Symbolic Plans and Runtime Continuations</h3>
+      <p>Planning <span class="normative">MUST</span> support references to values
+        produced by earlier statements. A plan <span class="normative">MUST</span>
+        represent an unresolved runtime value symbolically, such as
+        <code>&lt;runtime:$review.id&gt;</code>. It <span class="normative">MUST NOT</span>
+        invent, guess, or request that value from the target during static planning.</p>
+      <p>Each operation with unresolved runtime values creates a runtime checkpoint. A
+        checkpoint contains the operation's symbolic plan, the source statement,
+        required value types, dependency handle, mutation classification, and the
+        original normalized program digest. Before crossing the checkpoint, the runner
+        <span class="normative">MUST</span> verify that every value came from the named
+        preceding statement's structured result and has the required type.</p>
+      <p>A runner <span class="normative">MUST NOT</span> resolve symbolic values from
+        message or artifact text, model output, target error text, or an unrelated
+        operation. It <span class="normative">MUST</span> stop with a validation failure
+        if a dependency is missing, was not produced, or has an incompatible shape.</p>
+      <p>At a runtime checkpoint, a mutating operation
+        <span class="normative">MUST</span> be presented again with its fully resolved
+        arguments. Its approval is bound to both the original program digest and a
+        normalized runtime-operation digest containing target, agent, operation, and
+        resolved identifiers and arguments. A static approval of a symbolic operation
+        is not sufficient; the runner <span class="normative">MUST</span> obtain the
+        checkpoint decision after resolution unless a policy has explicitly pre-approved
+        the exact runtime binding rule.</p>
+      <p>A read-only checkpoint <span class="normative">MAY</span> proceed without a
+        new approval after its values are validated. If the resolved operation changes
+        relative to the symbolic plan in any material field, the runner
+        <span class="normative">MUST</span> fail closed and restart planning.</p>
     </section>
 
     <section id="approval">
@@ -538,6 +566,10 @@ emit $review.artifacts as "review-artifacts";</pre>
         <span class="normative">MUST NOT</span> continue when the workflow is absent,
         cancelled, expired, returns an identity different from the requested profile, or
         produces a decision for a changed plan.</p>
+      <p>For a runtime checkpoint, the approval decision is additionally bound to the
+        runtime-operation digest described in Section 9.1. A decision for one resolved
+        task identifier <span class="normative">MUST NOT</span> authorize the same
+        symbolic operation with a different task, context, agent, target, or argument.</p>
       <p>When no approval statement is present, the runner
         <span class="normative">MAY</span> invoke a configured approval workflow after
         presenting the plan. When an approval statement is present, it
@@ -655,7 +687,8 @@ repoyak --help</pre>
         <li>parse the normative grammar and reject every undocumented construct;</li>
         <li>support string escaping, duration validation, immutable references, and
           duplicate-object-key rejection;</li>
-        <li>produce a complete dry-run plan without contacting a target;</li>
+        <li>produce a complete dry-run plan without contacting a target, using typed
+          symbolic references for results unavailable until execution;</li>
         <li>map each operation to a CLI, library, or A2A operation without inventing
           a new network protocol;</li>
         <li>preserve target, task, and context identity across send, resume, subscribe,
@@ -690,6 +723,9 @@ repoyak --help</pre>
           <tr><td>DSL-15</td><td>Apply changed mutable agent settings</td><td>Only the affected live agent is updated or restarted.</td></tr>
           <tr><td>DSL-16</td><td>Program contains `approve` without a runner approval</td><td>Authentication workflow is invoked, but the mutation remains blocked.</td></tr>
           <tr><td>DSL-17</td><td>Approval plan digest changes</td><td>Decision is rejected and the approval workflow restarts.</td></tr>
+          <tr><td>DSL-18</td><td>Mutation uses a preceding task's structured ID</td><td>Plan is symbolic, value is type-checked at a checkpoint, and approval binds the resolved task.</td></tr>
+          <tr><td>DSL-19</td><td>Agent output contains a task-like string</td><td>String cannot satisfy a symbolic task identity reference.</td></tr>
+          <tr><td>DSL-20</td><td>Resolved checkpoint target or task changes</td><td>Prior approval is rejected; execution stops or replans.</td></tr>
         </tbody>
       </table>
     </section>
