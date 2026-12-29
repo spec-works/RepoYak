@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>RepoYak Support for Copilot CLI Extensions</title>
+  <title>Standalone Copilot CLI Extensions for Headless RepoYak Sessions</title>
   <link rel="version-history" href="../index.html#draft-standalone-cli-extensions">
   <style>
     :root {
@@ -73,8 +73,8 @@
       <span>Category: Standards Track</span><span>19 December 2026</span>
       <span>Work in Progress</span><span>Depends on RFC-0001</span>
     </div>
-    <h1>RepoYak Support for Copilot CLI Extensions</h1>
-    <p class="subtitle">Optional approval, isolated launch, and lifecycle behavior</p>
+    <h1>Standalone Copilot CLI Extensions for Headless RepoYak Sessions</h1>
+    <p class="subtitle">Approval, isolated launch, and lifecycle behavior on Windows ARM64</p>
   </header>
 
   <main itemscope itemtype="https://schema.org/TechArticle">
@@ -102,30 +102,24 @@
         for the host, A2A endpoint, shared runtime, agent, task, and session model.</p>
       <p>This is an experimental local RFC-style specification. It is not an IETF
         publication and does not represent IETF consensus.</p>
-      <p class="note"><strong>Temporary status:</strong> completion of this RFC depends
-        on extension behavior supplied by the Microsoft Copilot SDK, including exact
-        host-provided extension entry modules. RepoYak currently uses the legacy
-        <code>GitHub.Copilot.SDK 1.0.28</code> package, which does not provide that
-        capability. Implementation is therefore deferred until RepoYak's migration to
-        <code>Microsoft.Copilot.SDK</code> v2 is complete and that behavior has been
-        verified.</p>
       <p>Extension availability is opt-in. A RepoYak deployment that defines no
         approved extensions has no obligation to launch extensions and
         <span class="normative">MUST</span> continue to operate with extensions
         disabled.</p>
-      <p>Requirements stated without a platform qualification apply regardless of
-        operating system. Windows-specific process and environment requirements apply
-        only to Windows implementations.</p>
+      <p>The initial implementation target is Windows ARM64. Requirements stated
+        without a platform qualification apply to the extension contract regardless
+        of platform; Windows-specific process and environment requirements apply to
+        that target.</p>
     </section>
 
     <nav aria-label="Table of contents">
       <h2>Table of Contents</h2>
       <ol>
         <li><a href="#introduction">Introduction</a></li>
-        <li><a href="#copilot-cli-extensions">Copilot CLI Extensions</a></li>
         <li><a href="#conventions">Conventions and Terminology</a></li>
+        <li><a href="#goals">Goals and Non-Goals</a></li>
         <li><a href="#model">Operational Model</a></li>
-        <li><a href="#provider">Extension Enablement and Launch</a></li>
+        <li><a href="#provider">SDK Launch Provider</a></li>
         <li><a href="#approval">Approval and Revalidation</a></li>
         <li><a href="#broker">Broker and Child Environment</a></li>
         <li><a href="#node">Node and SDK Resolution</a></li>
@@ -133,10 +127,10 @@
         <li><a href="#a2a">A2A Behavior</a></li>
         <li><a href="#logging">Logging and Errors</a></li>
         <li><a href="#security">Security Considerations</a></li>
+        <li><a href="#operations">Operational Considerations</a></li>
+        <li><a href="#iana">IANA Considerations</a></li>
         <li><a href="#conformance">Conformance</a></li>
         <li><a href="#references">References</a></li>
-        <li><a href="#goals">Appendix A. Goals and Non-Goals</a></li>
-        <li><a href="#operations">Appendix B. Operational Considerations</a></li>
       </ol>
     </nav>
 
@@ -159,46 +153,32 @@
         consent.</p>
     </section>
 
-    <section id="copilot-cli-extensions">
-      <h2>2. Copilot CLI Extensions</h2>
-      <p>Copilot CLI Extensions are the Microsoft Copilot extension mechanism for
-        adding tools, hooks, canvases, slash commands, and other behavior to the
-        Copilot CLI. They run as separate Node.js processes and communicate with the
-        CLI runtime over JSON-RPC on standard input and output
-        [COPILOT-CLI-EXTENSIONS].</p>
-      <p>The Copilot runtime ordinarily discovers extensions from the project and
-        user configuration sources. The Microsoft Copilot SDK can also create a
-        session with an exact list of trusted entry modules. The SDK calls these
-        host-supplied entries <em>standalone extensions</em>: they are a selection
-        mechanism for explicit entrypoint files, not a separate extension protocol.</p>
-      <p>RepoYak uses this narrow SDK-hosting capability. It does not define what a
-        Copilot CLI Extension can contribute or how the extension communicates with
-        the runtime; those contracts are defined by the Microsoft Copilot SDK.</p>
-    </section>
-
     <section id="conventions">
-      <h2>3. Conventions and Terminology</h2>
-      <h3>3.1. Requirement Levels</h3>
+      <h2>2. Conventions and Terminology</h2>
+      <h3>2.1. Requirement Levels</h3>
       <p>The terms <span class="normative">MUST</span>, <span class="normative">MUST NOT</span>,
         <span class="normative">SHOULD</span>, <span class="normative">SHOULD NOT</span>, and
         <span class="normative">MAY</span> are interpreted as described by BCP 14
         [RFC2119] [RFC8174].</p>
 
-      <h3>3.2. RepoYak Terms</h3>
+      <h3>2.2. Terms</h3>
       <dl>
         <dt>Bundled runtime</dt>
         <dd>The Copilot runtime and native assets distributed with the RepoYak host.</dd>
         <dt>Extension declaration</dt>
-        <dd>Host-owned configuration that approves one exact standalone extension for
-          the shared Copilot SDK connection.</dd>
+        <dd>Host-owned configuration that makes one exact standalone extension
+          available to the Copilot SDK.</dd>
         <dt>Standalone extension</dt>
         <dd>An extension whose entrypoint is discovered by the Copilot runtime and
           launched as a separate process.</dd>
         <dt>Entrypoint</dt>
         <dd>The extension file selected for execution, resolved to an absolute path.</dd>
         <dt>Approval record</dt>
-        <dd>An extension declaration's source-qualified identifier, absolute entrypoint
-          path, and SHA-256 digest.</dd>
+        <dd>An operator-managed binding of a source-qualified extension identifier,
+          absolute entrypoint path, and SHA-256 digest.</dd>
+        <dt>Launch provider</dt>
+        <dd>The SDK callback registered by RepoYak to decide how a discovered extension
+          is launched.</dd>
         <dt>Broker</dt>
         <dd>A trusted RepoYak process that creates the extension's Node child with an
           explicitly controlled environment and owns the child process tree.</dd>
@@ -206,35 +186,45 @@
         <dd>A test-only environment variable used to prove that unrelated host
           environment state did not cross into the extension.</dd>
       </dl>
+    </section>
 
-      <h3>3.3. Microsoft Copilot SDK Terms</h3>
-      <p>The following terms are defined by the Microsoft Copilot SDK [COPILOT-SDK].</p>
-      <dl>
-        <dt>Launch provider</dt>
-        <dd>The SDK callback registered by RepoYak to decide how a discovered extension
-          is launched.</dd>
-        <dt>Launch</dt>
-        <dd>A Microsoft Copilot SDK term for starting the process that hosts one
-          discovered extension entrypoint. The SDK may also request a new launch
-          profile when an extension is reloaded.</dd>
-        <dt>Launch profile</dt>
-        <dd>An opaque, integrator-owned description of the executable, arguments, and
-          environment used to launch an extension entrypoint. The profile is resolved
-          immediately before launch or reload.</dd>
-      </dl>
+    <section id="goals">
+      <h2>3. Goals and Non-Goals</h2>
+      <h3>3.1. Goals</h3>
+      <ul>
+        <li>Allow a RepoYak deployment to make approved standalone extension
+          functionality available in headless A2A use.</li>
+        <li>Preserve ordinary operation when a deployment defines no extensions.</li>
+        <li>Avoid dependence on or modification of the interactive user's Copilot profile.</li>
+        <li>Make operator approval exact and independently reviewable.</li>
+        <li>Prevent inheritance of unrelated host credentials and environment settings.</li>
+        <li>Support session create, resume, reset, and extension reload.</li>
+        <li>Keep unapproved extension rejection local and non-fatal to the task.</li>
+      </ul>
+
+      <h3>3.2. Non-Goals</h3>
+      <ul>
+        <li>Approval does not provide a filesystem sandbox or reduce the privileges of
+          the host account.</li>
+        <li>This document does not bridge an interactive CLI approval or consent prompt
+          through A2A.</li>
+        <li>This document does not promise extension availability in a CLI user interface.</li>
+        <li>This document does not change MCP discovery, folder trust, skills, personas,
+          or repository file-hook policy.</li>
+        <li>Approval does not validate extension code as safe; it authorizes execution
+          of the exact approved entrypoint under the host account.</li>
+      </ul>
     </section>
 
     <section id="model">
       <h2>4. Operational Model</h2>
       <p>A RepoYak operator <span class="normative">MAY</span> declare one or more
-        extensions at host level. These declarations configure the connection-scoped
-        launch provider shared by all agent sessions using that runtime. An agent
-        <span class="normative">MAY</span> independently opt into extension support for
-        its sessions. With no host declarations or without the agent opt-in, RepoYak
-        <span class="normative">MUST</span> keep extensions disabled for that agent.</p>
+        extensions available to the Copilot SDK. With no declarations, RepoYak keeps
+        <code>RequestExtensions</code> disabled and normal SDK sessions proceed without
+        extension initialization.</p>
       <p>When extension availability is enabled, the SDK remains responsible for
         discovering configured candidates and asking for a launch profile. RepoYak's
-        shared launch provider decides whether the candidate exactly matches a host declaration
+        launch provider decides whether the candidate exactly matches a host declaration
         and, when approved, directs the SDK to invoke the trusted broker. The broker
         starts Node, supplies the matching bundled SDK, and owns the resulting process
         tree.</p>
@@ -245,31 +235,28 @@ RepoYak launch provider --decline--&gt; no extension process
     |
     | exact ID/path/digest approval
     v
-Trusted broker --explicit environment--&gt; Node --&gt; extension protocol</pre>
+Trusted broker --explicit environment--&gt; ARM64 Node --&gt; extension protocol</pre>
       <p>RepoYak <span class="normative">MUST</span> keep discovery and approval
         separate. Discovery establishes that an extension candidate exists; it does
         not establish authorization to execute it.</p>
     </section>
 
     <section id="provider">
-      <h2>5. Extension Enablement and Launch</h2>
-      <p>An agent whose configuration does not enable extensions
-        <span class="normative">MUST</span> disable extensions in the Microsoft Copilot
-        SDK. The implementation may satisfy that requirement by disabling the SDK's
-        <code>RequestExtensions</code> option. The presence of extensions in an
-        interactive Copilot profile
+      <h2>5. SDK Launch Provider</h2>
+      <p>A deployment with no approved extension declarations
+        <span class="normative">MUST</span> keep <code>RequestExtensions = false</code>
+        or otherwise disable standalone extension initialization. The presence of
+        extensions in an interactive Copilot profile
         <span class="normative">MUST NOT</span> implicitly enable them for RepoYak.</p>
-      <p>When the host defines approved extensions, RepoYak
+      <p>When a deployment defines approved extensions, RepoYak
         <span class="normative">MUST</span> register an
-        <code>IExtensionLaunchProviderHandler</code>—the Microsoft Copilot SDK
-        contract for returning extension launch profiles—in
+        <code>IExtensionLaunchProviderHandler</code> in
         <code>CopilotClientOptions.ExtensionLaunchProvider</code> before starting the
-        shared client [COPILOT-SDK].</p>
-      <p>For an extension-enabled agent, RepoYak
-        <span class="normative">MUST</span> enable extensions in the Microsoft Copilot
-        SDK (for example, by enabling the SDK's <code>RequestExtensions</code> option)
-        and supply the matching <code>copilot-sdk</code> directory from the bundled
-        runtime's native assets.
+        shared client.</p>
+      <p>For an extension-enabled deployment, RepoYak
+        <span class="normative">MUST</span> set
+        <code>RequestExtensions = true</code> and supply the matching
+        <code>copilot-sdk</code> directory from the bundled runtime's native assets.
         It <span class="normative">MUST</span> do so for every SDK session creation and
         resume, including the <code>/new-session</code> path.</p>
       <p>The provider <span class="normative">MUST</span> return a launch profile only
@@ -283,97 +270,21 @@ Trusted broker --explicit environment--&gt; Node --&gt; extension protocol</pre>
 
     <section id="approval">
       <h2>6. Approval and Revalidation</h2>
-      <h3>6.1. Host Launch-Provider Configuration</h3>
-      <p>Approved extensions and the Node executable <span class="normative">MUST</span>
-        be represented in persisted RepoYak host configuration. The host is the owner
-        of executable trust because the SDK launch provider is connection-scoped.
-        RepoYak <span class="normative">MUST NOT</span> require launch-provider
-        configuration in ambient environment variables.</p>
-      <p>The host configuration <span class="normative">MUST</span> support a
-        <code>copilotExtensionLaunchProvider</code> member with the following structure:</p>
-      <table>
-        <thead>
-          <tr><th>JSON member</th><th>Type</th><th>Cardinality</th><th>Requirements</th></tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td><code>copilotExtensionLaunchProvider</code></td>
-            <td>object</td>
-            <td>optional</td>
-            <td>When absent or its declarations are empty, no agent may opt into
-              extensions. When present, all members below apply.</td>
-          </tr>
-          <tr>
-            <td><code>copilotExtensionLaunchProvider.nodeExecutable</code></td>
-            <td>string</td>
-            <td>conditionally required</td>
-            <td>An absolute path to the Node executable. Required when
-              <code>declarations</code> is non-empty.</td>
-          </tr>
-          <tr>
-            <td><code>copilotExtensionLaunchProvider.declarations</code></td>
-            <td>array of objects</td>
-            <td>required within <code>copilotExtensionLaunchProvider</code></td>
-            <td>Each item is one approved extension. An empty array disables extensions.</td>
-          </tr>
-          <tr>
-            <td><code>declarations[].id</code></td>
-            <td>string</td>
-            <td>one per declaration</td>
-            <td>The non-empty source-qualified extension identifier. Values are unique
-              within the host configuration.</td>
-          </tr>
-          <tr>
-            <td><code>declarations[].entrypoint</code></td>
-            <td>string</td>
-            <td>one per declaration</td>
-            <td>An absolute path to the extension entrypoint.</td>
-          </tr>
-          <tr>
-            <td><code>declarations[].sha256</code></td>
-            <td>string</td>
-            <td>one per declaration</td>
-            <td>Exactly 64 lowercase hexadecimal characters containing the approved
-              entrypoint digest.</td>
-          </tr>
-        </tbody>
-      </table>
-      <p>For illustration, a non-normative serialization of that structure is:</p>
-      <pre>{
-  "copilotExtensionLaunchProvider": {
-    "nodeExecutable": "/absolute/path/to/node",
-    "declarations": [
-      {
-        "id": "source-qualified-extension-id",
-        "entrypoint": "/absolute/path/to/extension.mjs",
-        "sha256": "lowercase-hex-digest"
-      }
-    ]
-  }
-}</pre>
-      <p>Duplicate identifiers, non-absolute paths, invalid digests, missing required
-        members, or an enabled declaration without <code>nodeExecutable</code> make
-        the host configuration invalid.
-        Implementations <span class="normative">MUST</span> reject the configuration
-        explicitly rather than silently ignoring the invalid declaration.</p>
+      <h3>6.1. Allowlist Format</h3>
+      <p>The environment variable <code>REPOYAK_EXTENSION_ALLOWLIST</code>
+        <span class="normative">MUST</span> name the operator-managed allowlist file.
+        Each non-empty line contains, in order, the source-qualified extension ID,
+        absolute entrypoint path, and lowercase hexadecimal SHA-256 digest, separated
+        by tab characters. Blank and comment lines may be supported but do not
+        participate in approval.</p>
+      <p>The environment variable <code>REPOYAK_EXTENSION_NODE</code>
+        <span class="normative">MUST</span> name the absolute path of the approved Node
+        executable. Without a matching approval record, the provider
+        <span class="normative">MUST</span> decline the entrypoint.</p>
 
-      <h3>6.2. Agent Extension Opt-In</h3>
-      <p>Each agent registration <span class="normative">MUST</span> support a
-        <code>copilotExtensionsEnabled</code> Boolean member. The default value
-        <span class="normative">MUST</span> be <code>false</code>. RepoYak
-        <span class="normative">MUST</span> enable SDK extensions for that agent only
-        when the value is <code>true</code> and the host has at least one valid
-        declaration.</p>
-      <p>Agent opt-in controls extension initialization and discovery for that agent's
-        sessions. It does not create a second approval set: every launch remains
-        subject to the host's connection-scoped provider and declarations. Enabling an
-        agent when the host launch-provider configuration is absent
-        <span class="normative">MUST</span> fail agent configuration validation
-        explicitly.</p>
-
-      <h3>6.3. Exact Match</h3>
-      <p>An extension is approved only if all of the following match one declaration
-        in the host configuration at the time of the decision:</p>
+      <h3>6.2. Exact Match</h3>
+      <p>An extension is approved only if all of the following match an allowlist
+        record at the time of the decision:</p>
       <ul>
         <li>the source-qualified identifier is equal;</li>
         <li>the canonical absolute entrypoint path is equal; and</li>
@@ -383,7 +294,7 @@ Trusted broker --explicit environment--&gt; Node --&gt; extension protocol</pre>
         candidate. Values <span class="normative">MUST NOT</span> be combined from
         different records.</p>
 
-      <h3>6.4. Redirects and Time-of-Check</h3>
+      <h3>6.3. Redirects and Time-of-Check</h3>
       <p>RepoYak <span class="normative">MUST</span> reject linked or redirected
         entrypoint paths when the canonical target differs from the approved absolute
         path. It <span class="normative">MUST</span> open or otherwise bind the verified
@@ -392,15 +303,12 @@ Trusted broker --explicit environment--&gt; Node --&gt; extension protocol</pre>
       <p>Approval authorizes execution of the extension and its dependencies. It does
         not authorize arbitrary code reachable after a mutable dependency is replaced.</p>
 
-      <h3>6.5. Approval State</h3>
-      <p>Host declarations configure the shared launch provider and remain distinct
-        from session data. Agent opt-in is copied into each new or resumed SDK session.
-        Host configuration changes <span class="normative">MUST</span> take effect only
-        after the shared client is restarted. Agent opt-in changes
-        <span class="normative">MUST</span> apply only when its next SDK session is
-        created or resumed. Neither change mutates an already running extension process
-        implicitly. Operators are responsible for approving dependency updates and
-        reviewing the consequences of extension execution under the host account.</p>
+      <h3>6.4. Approval State</h3>
+      <p>The allowlist is host configuration, not agent or session data. Changes apply
+        at the next provider decision and <span class="normative">MUST NOT</span> mutate
+        the already running extension process implicitly. Operators are responsible for
+        approving dependency updates and reviewing the consequences of the extension's
+        host-account privileges.</p>
     </section>
 
     <section id="broker">
@@ -432,12 +340,8 @@ Trusted broker --explicit environment--&gt; Node --&gt; extension protocol</pre>
         own environment; the filtering applies only to the extension child.</p>
       <p>The broker <span class="normative">MUST</span> set
         <code>EXTENSION_PATH</code> from the approved entrypoint and
-        <span class="normative">MUST</span> build <code>PATH</code> without relying on
-        the inherited host value. On Windows, <code>PATH</code>
-        <span class="normative">MUST</span> contain the Node executable's directory
-        and the trusted Windows System32 directory. On other operating systems, it
-        <span class="normative">MUST</span> contain only platform directories explicitly
-        required to launch the configured Node executable and the trusted broker.</p>
+        <span class="normative">MUST</span> build <code>PATH</code> from the Node
+        executable's directory and the trusted Windows System32 directory.</p>
 
       <h3>7.3. Process Ownership</h3>
       <p>On Windows, the broker <span class="normative">MUST</span> create a kill-on-close
@@ -451,8 +355,8 @@ Trusted broker --explicit environment--&gt; Node --&gt; extension protocol</pre>
 
     <section id="node">
       <h2>8. Node and SDK Resolution</h2>
-      <p>RepoYak <span class="normative">MUST</span> use the configured Node executable
-        with synchronous module-hook support. Executable selection
+      <p>On Windows ARM64, RepoYak <span class="normative">MUST</span> use an ARM64 Node
+        executable with synchronous module-hook support. Architecture selection
         <span class="normative">MUST NOT</span> depend on ambient PATH resolution.</p>
       <p>The broker <span class="normative">MUST</span> pass the trusted resolver preload
         as a <code>file:</code> URL. The resolver
@@ -505,13 +409,13 @@ Trusted broker --explicit environment--&gt; Node --&gt; extension protocol</pre>
       <h2>11. Logging and Errors</h2>
       <p>RepoYak <span class="normative">MUST</span> log each provider decision
         sufficiently for the operator to distinguish approval, declined discovery,
-        field mismatch,         invalid agent extension configuration, launch failure, and child
+        field mismatch, invalid approval configuration, launch failure, and child
         termination.</p>
-      <p>Logs <span class="normative">MUST NOT</span> contain extension file contents,
+      <p>Logs <span class="normative">MUST NOT</span> contain allowlisted file contents,
         extension protocol input or output, tokens, or unrelated host environment
         values. They <span class="normative">MAY</span> contain the extension ID,
         canonical path, and digest when those values are safe for the host log.</p>
-      <p>Malformed agent extension configuration <span class="normative">MUST</span> be reported as host
+      <p>A malformed allowlist <span class="normative">MUST</span> be reported as host
         configuration failure. A candidate that is validly declined
         <span class="normative">MUST NOT</span> be logged as a host crash.</p>
     </section>
@@ -534,8 +438,27 @@ Trusted broker --explicit environment--&gt; Node --&gt; extension protocol</pre>
         must not weaken them by comparing a display path, expanded string, or a stale digest.</p>
     </section>
 
+    <section id="operations">
+      <h2>13. Operational Considerations</h2>
+      <p>The allowlist and Node path should be stored in a location controlled by the
+        RepoYak operator and protected from modification by untrusted agents or extension
+        authors. Release and deployment processes should capture the approved digest
+        independently of the extension installation step.</p>
+      <p>Operators should test an extension in a disposable host and workspace before
+        approval. A broken extension should be removed from the allowlist, and any active
+        host should be restarted or reloaded according to the deployment's update process.</p>
+      <p>Do not use the allowlist as general configuration discovery. Approval is a
+        high-consequence executable trust decision and should have focused review and
+        change evidence.</p>
+    </section>
+
+    <section id="iana">
+      <h2>14. IANA Considerations</h2>
+      <p>This document has no IANA actions.</p>
+    </section>
+
     <section id="conformance">
-      <h2>13. Conformance</h2>
+      <h2>15. Conformance</h2>
       <p>An implementation conforms when the applicable requirements are met and all
         of the following regression cases pass in a disposable, authenticated
         environment.</p>
@@ -546,9 +469,8 @@ Trusted broker --explicit environment--&gt; Node --&gt; extension protocol</pre>
         <tbody>
           <tr>
             <td>Extensions disabled</td>
-            <td>The host has valid declarations, but an agent leaves
-              <code>copilotExtensionsEnabled</code> false or absent while standalone
-              extensions exist in the interactive Copilot profile.</td>
+            <td>The deployment defines no extensions, but standalone extensions exist
+              in the interactive Copilot profile.</td>
             <td>Session create and resume complete without extension initialization or
               launch, and the extension does not become available to the SDK.</td>
           </tr>
@@ -556,18 +478,18 @@ Trusted broker --explicit environment--&gt; Node --&gt; extension protocol</pre>
             <td>Approved invocation</td>
             <td>An approved benign extension exposes a tool with a known return value.</td>
             <td>An A2A request invokes the tool and completes with that value. The child
-              uses the configured Node executable, receives required protocol variables,
-              and does not receive the host canary.</td>
+              records native ARM64, receives required protocol variables, and does not
+              receive the host canary.</td>
           </tr>
           <tr>
             <td>Unapproved rejection</td>
-            <td>An opted-in agent discovers an extension absent from the host declarations.</td>
+            <td>An extension is discovered but is absent from the allowlist.</td>
             <td>No extension process is launched, the task completes, and the extension's
               launch marker is absent.</td>
           </tr>
           <tr>
             <td>Field mismatch</td>
-            <td>ID, path, or digest differs from every host declaration.</td>
+            <td>ID, path, or digest differs from every single allowlist record.</td>
             <td>The provider declines the entrypoint. Values from different records do
               not combine to grant approval.</td>
           </tr>
@@ -607,8 +529,8 @@ Trusted broker --explicit environment--&gt; Node --&gt; extension protocol</pre>
     </section>
 
     <section id="references">
-      <h2>14. References</h2>
-      <h3>14.1. Normative References</h3>
+      <h2>16. References</h2>
+      <h3>16.1. Normative References</h3>
       <dl>
         <dt>[RFC2119]</dt>
         <dd>Bradner, S., "Key words for use in RFCs to Indicate Requirement Levels",
@@ -618,66 +540,14 @@ Trusted broker --explicit environment--&gt; Node --&gt; extension protocol</pre>
           BCP 14, RFC 8174, May 2017.</dd>
         <dt>[REPOYAK-RFC-0001]</dt>
         <dd><a href="../published/rfc-0001.html">RepoYak A2A Agent Host</a>, RFC-0001.</dd>
-        <dt>[COPILOT-SDK]</dt>
-        <dd><a href="https://github.com/microsoft/Copilot-SDK">Microsoft Copilot SDK</a>.
-          The dependency version for RepoYak is recorded in
-          <code>src/RepoYak.Api/RepoYak.Api.csproj</code>.</dd>
-        <dt>[COPILOT-CLI-EXTENSIONS]</dt>
-        <dd><a href="https://github.com/microsoft/copilot-sdk/blob/main/nodejs/docs/extensions.md">Copilot
-          CLI Extensions</a>, Microsoft Copilot SDK documentation.</dd>
       </dl>
-      <h3>14.2. Informative References</h3>
+      <h3>16.2. Informative References</h3>
       <dl>
         <dt>[REPOYAK-7]</dt>
         <dd><a href="https://github.com/spec-works/RepoYak/issues/7">RepoYak issue 7:
           extension session behavior</a>.</dd>
       </dl>
     </section>
-
-    <section id="goals">
-      <h2>Appendix A. Goals and Non-Goals</h2>
-      <h3>A.1. Goals</h3>
-      <ul>
-        <li>Allow a RepoYak deployment to make approved standalone extension
-          functionality available in headless A2A use.</li>
-        <li>Preserve ordinary operation when a deployment defines no extensions.</li>
-        <li>Avoid dependence on or modification of the interactive user's Copilot profile.</li>
-        <li>Make operator approval exact and independently reviewable.</li>
-        <li>Prevent inheritance of unrelated host credentials and environment settings.</li>
-        <li>Support session create, resume, reset, and extension reload.</li>
-        <li>Keep unapproved extension rejection local and non-fatal to the task.</li>
-      </ul>
-
-      <h3>A.2. Non-Goals</h3>
-      <ul>
-        <li>Approval does not provide a filesystem sandbox or reduce the privileges of
-          the host account.</li>
-        <li>This document does not bridge an interactive CLI approval or consent prompt
-          through A2A.</li>
-        <li>This document does not promise extension availability in a CLI user interface.</li>
-        <li>This document does not change MCP discovery, folder trust, skills, personas,
-          or repository file-hook policy.</li>
-        <li>Approval does not validate extension code as safe; it authorizes execution
-          of the exact approved entrypoint under the host account.</li>
-      </ul>
-    </section>
-
-    <section id="operations">
-      <h2>Appendix B. Operational Considerations</h2>
-      <p>Launch-provider declarations and the Node path should be stored with the
-        persisted RepoYak host configuration. Agent opt-in should be stored with the
-        corresponding agent registration. Both must be protected from modification by
-        untrusted callers or extension authors. Release and deployment processes should
-        capture the approved digest independently of the extension installation step.</p>
-      <p>Operators should test an extension in a disposable host and workspace before
-        approval. A broken extension should be removed from the host declarations,
-        and any active host should be restarted or reloaded according to the deployment's
-        update process.</p>
-      <p>Do not use host extension declarations or agent opt-in as general configuration
-        discovery. Approval is a high-consequence executable trust decision and should
-        have focused review and change evidence.</p>
-    </section>
-
   </main>
 
   <footer>
