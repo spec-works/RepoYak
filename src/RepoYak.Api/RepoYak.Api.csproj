@@ -7,6 +7,7 @@
     <AssemblyName>repoyak</AssemblyName>
     <Version>0.2.0-preview.8</Version>
     <Product>RepoYak</Product>
+    <ApplicationIcon>assets\repoyak.ico</ApplicationIcon>
     <Description>RepoYak by Spec-Works turns local folders into A2A agents with AI Catalog discovery and optional Git support.</Description>
     <RepositoryUrl>https://github.com/spec-works/RepoYak</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
@@ -46,6 +47,15 @@
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="..\..\specs.json" Link="specs.json"
              Pack="false"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="assets\repoyak.ico" Link="assets\repoyak.ico"
+             Pack="false" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="assets\repoyak.png" Link="assets\repoyak.png"
+             Pack="false" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="assets\repoyak-tray.png" Link="assets\repoyak-tray.png"
+             Pack="false" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 
