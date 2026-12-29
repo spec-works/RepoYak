@@ -2,40 +2,6 @@
 
 RepoYak RFCs are HTML documents intended to define implementation contracts.
 
-## Scope and document choice
-
-"RFC" describes a local, RFC-style contract in this repository. It does not imply
-publication by the IETF, IETF consensus, or a conformance relationship to an IETF
-document.
-
-Use an RFC for behavior that needs a durable, implementable contract, especially
-when independent implementations or consumers depend on a protocol, service
-boundary, library API, data format, plugin model, or security boundary. Such
-contracts benefit from precise requirements, explicit conformance criteria, and an
-immutable publication history.
-
-An end-user product feature is not automatically an RFC. Frequently evolving user
-experience, interaction design, visual design, workflows, rollout choices, and
-success measures usually belong in a product or design document. Architectural
-tradeoffs and the history of a decision belong in an ADR. Product documentation
-should describe current user-facing behavior without turning every UX iteration
-into an immutable standards-style publication.
-
-A product can still have RFCs. Use one when a product decision creates a stable
-externally observable contract—for example, a command-line interface, extension
-format, persistence format, compatibility guarantee, or network protocol. The
-criterion is durability and implementability, not whether the repository ships an
-end-user product.
-
-Keep the document type aligned with the question it answers:
-
-- **RFC:** what independent components must implement and how conformance is
-  established;
-- **ADR:** why a particular tradeoff was selected and what consequences followed;
-- **product or design document:** what user problem is being solved, which
-  experience is proposed, and how it will be evaluated and delivered;
-- **user documentation:** how the current product works and should be used.
-
 ## Lifecycle
 
 - `drafts/` contains mutable work in progress.

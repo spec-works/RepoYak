@@ -20,12 +20,6 @@ is an explicit reviewed move into `rfcs/published/`. Publication assigns the sta
 use descriptive `draft-*` identifiers and may evolve without an implementation-drift
 check.
 
-RepoYak RFCs are local implementation contracts, not IETF publications. Reserve the
-immutable RFC lifecycle for durable, independently implementable behavior such as
-protocols, service boundaries, public APIs, formats, and compatibility guarantees.
-Record evolving product experience and rollout work in design or product documents,
-and decision history in ADRs. See [the RFC scope guidance](rfcs/README.md#scope-and-document-choice).
-
 Published RFCs are immutable. Do not modify or delete a file in `rfcs/published/`.
 Record non-normative corrections in `rfcs/errata/`; make normative changes in a
 replacement RFC. Update supersession and errata status in `rfcs/index.html`, not in
