@@ -95,7 +95,7 @@ Without one, callers discover through the catalog; no default is inferred from l
 
 ### Advertised workspace skills
 
-[ADV-01 through ADV-29](proposals/advertised-skills.md) define opt-in discovery metadata.
+[ADV-01 through ADV-29](../rfcs/published/rfc-0002.html) define opt-in discovery metadata.
 The generic `agentic-workspace` skill stays first and unchanged. Other skills remain private unless
 their YAML `metadata` map contains the exact string `repoyak.advertise: "true"`; a YAML boolean
 does not opt in. The existing bounded workspace traversal is reused, excluding build/cache

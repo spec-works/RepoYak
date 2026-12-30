@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Proposal: Migrate RepoYak to Microsoft Copilot SDK</title>
+  <title>Draft: Migrate RepoYak to Microsoft Copilot SDK</title>
+  <link rel="version-history" href="../index.html#draft-copilot-sdk-migration">
   <style>
     :root {
       color-scheme: light dark;
@@ -62,15 +63,18 @@
 <body>
 <main itemscope itemtype="https://schema.org/TechArticle">
   <header>
-    <span class="status">Proposal</span>
+    <span class="status">Draft</span>
     <h1 itemprop="name">Migrate RepoYak to Microsoft Copilot SDK</h1>
-    <p class="meta">RepoYak &middot; 20 December 2026 &middot; Migration planning document</p>
+    <p class="meta">RepoYak &middot; D. Miller &middot; 20 December 2026 &middot; Work in progress</p>
     <p><strong>Recommendation:</strong> migrate from the legacy
       <code>GitHub.Copilot.SDK 1.0.28</code> package to
       <code>Microsoft.Copilot.SDK 2.0.16</code> or a later verified 2.x release through
       a gated, behavior-preserving migration. The change is a package, namespace,
       runtime-hosting, and session-configuration migration, not a simple version bump.</p>
   </header>
+
+  <meta itemprop="identifier" content="draft-copilot-sdk-migration">
+  <meta itemprop="version" content="draft">
 
   <nav aria-label="Contents">
     <strong>Contents</strong>
@@ -101,7 +105,7 @@
       session option grouping, network callbacks, sandbox policy APIs, and in-process
       hosting.</p>
     <aside class="note">
-      This proposal does not authorize the migration or publication. It defines the
+      This draft does not authorize the migration or publication. It defines the
       implementation and validation work required before changing RepoYak's runtime
       dependency. Published RFC-0001 remains the normative RepoYak host contract.
     </aside>
@@ -287,7 +291,7 @@
 
   <section id="extensions">
     <h2>7. Copilot CLI extensions</h2>
-    <p>The extension proposal requires v2's exact-path capability. Host-owned extension
+    <p>The extension draft requires v2's exact-path capability. Host-owned extension
       declarations should configure the connection-scoped launch provider, while each
       agent registration controls whether its SDK sessions request extension support.
       For an opted-in agent, RepoYak supplies the approved
@@ -422,7 +426,7 @@
       <li><a href="../../src/RepoYak.Api/RepoYak.Api.csproj">RepoYak package dependency</a>.</li>
       <li><a href="../../src/RepoYak.Api/SharedCopilotRuntime.cs">Shared runtime integration</a>.</li>
       <li><a href="../../src/RepoYak.Api/CopilotAgentService.cs">Agent session integration</a>.</li>
-      <li><a href="../../rfcs/published/rfc-0001.html">RFC-0001: RepoYak A2A Agent Host</a>.</li>
+      <li><a href="../published/rfc-0001.html">RFC-0001: RepoYak A2A Agent Host</a>.</li>
       <li><a href="https://github.com/microsoft/Copilot-SDK">Microsoft Copilot SDK repository</a>.</li>
       <li><a href="https://github.com/microsoft/copilot-sdk/blob/main/dotnet/README.md">Microsoft Copilot SDK .NET documentation</a>.</li>
       <li><a href="https://github.com/microsoft/copilot-sdk/blob/main/nodejs/docs/extensions.md">Copilot CLI Extensions documentation</a>.</li>
@@ -432,8 +436,8 @@
   </section>
 
   <footer>
-    This is a non-normative planning proposal. It does not supersede RFC-0001 or authorize
-    implementation, publication, or session migration.
+    This is a work-in-progress planning draft. It does not supersede RFC-0001 or
+    authorize implementation, publication, or session migration.
   </footer>
 </main>
 </body>
