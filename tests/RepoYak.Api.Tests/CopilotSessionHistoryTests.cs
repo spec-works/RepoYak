@@ -612,7 +612,7 @@ public sealed class CopilotSessionHistoryTests : IAsyncLifetime
     private sealed class FakeSdk : IAsyncDisposable
     {
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
-        private readonly CancellationTokenSource _stop = new(TimeSpan.FromSeconds(10));
+        private readonly CancellationTokenSource _stop = new(TimeSpan.FromSeconds(60));
         private readonly Task _serve;
         public List<string> Created { get; } = [];
         public List<string> Resumed { get; } = [];

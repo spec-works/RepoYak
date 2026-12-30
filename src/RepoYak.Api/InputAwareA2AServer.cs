@@ -95,6 +95,17 @@ public sealed class InputAwareA2AServer(
         throw new A2AException("Task observation ended without a response.", A2AErrorCode.InvalidAgentResponse);
     }
 
+    public override async Task<AgentTask> CancelTaskAsync(CancelTaskRequest request, CancellationToken cancellationToken = default)
+    {
+        var task = await base.CancelTaskAsync(request, cancellationToken);
+        while (!IsTerminal(task.Status.State))
+        {
+            await Task.Delay(10, cancellationToken);
+            task = await GetTaskAsync(new GetTaskRequest { Id = request.Id }, cancellationToken);
+        }
+        return task;
+    }
+
     public override async IAsyncEnumerable<StreamResponse> SendStreamingMessageAsync(
         SendMessageRequest request, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
