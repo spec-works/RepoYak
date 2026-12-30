@@ -92,7 +92,10 @@ public sealed class SqliteTaskStoreTests : IAsyncLifetime
             })).Task!;
             id = pending.Id;
             Assert.Equal(TaskState.InputRequired, pending.Status.State);
-            await server.CancelTaskAsync(new CancelTaskRequest { Id = id });
+            var canceled = await server.CancelTaskAsync(new CancelTaskRequest { Id = id });
+            Assert.Equal(TaskState.Canceled, canceled.Status.State);
+            Assert.Equal("canceled", Assert.Single(canceled.Artifacts!).Parts.Single().Data!.Value
+                .GetProperty("extra").GetProperty("task_outcome").GetString());
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             while ((await store.GetTaskAsync(id, timeout.Token))!.Artifacts?.Count is not > 0)
                 await Task.Delay(10, timeout.Token);
