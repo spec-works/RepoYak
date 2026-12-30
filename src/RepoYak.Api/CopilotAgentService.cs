@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using System.Collections.Concurrent;
-using GitHub.Copilot;
+using Microsoft.Copilot;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.AI;
@@ -259,7 +259,7 @@ public sealed class CopilotAgentService : IHostedAgentRuntime
                     try
                     {
                         resumed = await client.ResumeSessionAsync(_sessionId,
-                            Configure(new ResumeSessionConfig()), cancellationToken);
+                            Configure(new ResumeSessionOptions()), cancellationToken);
                         await SelectPersonaAsync(resumed, cancellationToken);
                         if (_history is not null)
                             await _history.RecordSessionResumeAsync(active!.Key, true, cancellationToken);
@@ -313,11 +313,12 @@ public sealed class CopilotAgentService : IHostedAgentRuntime
                 SingleWriter = false,
                 AllowSynchronousContinuations = false
             });
+            var childTurns = new HashSet<string>(StringComparer.Ordinal);
             using var subscription = _session.On<SessionEvent>(evt =>
             {
                 if (reportTrace is not null)
                 {
-                    var trace = AgentTraceEvent.FromSdkEvent(evt, _clock.GetUtcNow());
+                    var trace = AgentTraceEvent.FromSdkEvent(evt, _clock.GetUtcNow(), childTurns);
                     if (trace is not null) reportTrace(trace);
                 }
                 var text = evt switch
@@ -406,7 +407,7 @@ public sealed class CopilotAgentService : IHostedAgentRuntime
         try
         {
             session = await client.CreateSessionAsync(
-                Configure(new SessionConfig { SessionId = id, Name = $"RepoYak {id}" }), cancellationToken);
+                Configure(new CreateSessionOptions { SessionId = id, Name = $"RepoYak {id}" }), cancellationToken);
             await SelectPersonaAsync(session, cancellationToken);
             if (_history is not null)
                 await _history.ActivateSessionAsync(prepared!.Key, cancellationToken,
@@ -484,7 +485,7 @@ public sealed class CopilotAgentService : IHostedAgentRuntime
                         {
                             var client = await _runtime.GetClientAsync(token);
                             resumed = await client.ResumeSessionAsync(active.SdkSessionId,
-                                Configure(new ResumeSessionConfig()), token);
+                                Configure(new ResumeSessionOptions()), token);
                             await SelectPersonaAsync(resumed, token);
                             await _history.RecordSessionResumeAsync(active.Key, true, token);
                             _session = resumed;
@@ -550,7 +551,7 @@ public sealed class CopilotAgentService : IHostedAgentRuntime
         }
     }
 
-    private T Configure<T>(T config) where T : SessionConfigBase
+    private T Configure<T>(T config) where T : SessionOptionsBase
     {
         config.Model = _model;
         config.WorkingDirectory = _repository.RootPath;
@@ -572,66 +573,102 @@ public sealed class CopilotAgentService : IHostedAgentRuntime
               """;
         config.SystemMessage = new SystemMessageConfig { Mode = SystemMessageMode.Replace, Content = SystemPrompt + historyPrompt };
         config.EnableConfigDiscovery = true;
-        config.SkipCustomInstructions = false;
-        config.EnableOnDemandInstructionDiscovery = true;
-        config.EnableSkills = true;
-        config.EnableFileHooks = false;
-#pragma warning disable GHCP001
+        config.Instructions = new SessionInstructionOptions
+        {
+            SkipCustomInstructions = false,
+            OnDemandDiscovery = true
+        };
+        config.Skills = new SessionSkillOptions
+        {
+            Enabled = true,
+            Directories = _repository.SkillDirectories
+        };
+        config.Hooks = new SessionHookOptions
+        {
+            EnableRepositoryHooks = false,
+            Handlers = new SessionHooks
+            {
+                OnPreToolUse = (_, invocation) => Task.FromResult<PreToolUseHookOutput?>(_summarizing || _blockedSessions.ContainsKey(invocation.SessionId)
+                    ? new PreToolUseHookOutput { PermissionDecision = "deny", PermissionDecisionReason = "Summary maintenance cannot use tools." }
+                    : null)
+            }
+        };
         // The bundled standalone runtime has no extension launch provider.
-        config.RequestExtensions = false;
-#pragma warning restore GHCP001
-        config.SkillDirectories = _repository.SkillDirectories;
-        config.AgentDirectories = _persona is null ? _repository.AgentDirectories
-            : _repository.AgentDirectories.Concat(
-                [Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".copilot", "agents")])
-                .Distinct().ToList();
-        config.EnableSessionStore = false;
-        config.SkipEmbeddingRetrieval = true;
-        config.McpOAuthTokenStorage = McpOAuthTokenStorageMode.InMemory;
-#pragma warning disable GHCP001
-        config.OnPermissionRequest = (request, invocation) => _summarizing || _blockedSessions.ContainsKey(invocation.SessionId)
-            ? Task.FromResult(GitHub.Copilot.Rpc.PermissionDecision.Reject())
-            : PermissionHandler.ApproveAll(request, invocation);
-#pragma warning restore GHCP001
-        config.Hooks = new SessionHooks
+#pragma warning disable MCPSDK001
+        config.Extensions = new SessionExtensionOptions { Enabled = false };
+#pragma warning restore MCPSDK001
+        config.Agents = new SessionAgentOptions
         {
-            OnPreToolUse = (_, invocation) => Task.FromResult<PreToolUseHookOutput?>(_summarizing || _blockedSessions.ContainsKey(invocation.SessionId)
-                ? new PreToolUseHookOutput { PermissionDecision = "deny", PermissionDecisionReason = "Summary maintenance cannot use tools." }
-                : null)
+            Directories = _persona is null ? _repository.AgentDirectories
+                : _repository.AgentDirectories.Concat(
+                    [Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".copilot", "agents")])
+                    .Distinct().ToList()
         };
-        config.Tools = [AIFunctionFactory.Create(AuthenticateMcpAsync, "authenticate_mcp",
+        config.State = new SessionStateOptions
+        {
+            EnableCrossSessionStore = false,
+            SkipEmbeddingRetrieval = true
+        };
+        config.Mcp = new SessionMcpOptions { OauthTokenStorage = McpOAuthTokenStorageMode.InMemory };
+        config.Permissions = new SessionPermissionOptions
+        {
+#pragma warning disable MCPSDK001
+            OnRequest = (_, invocation) => Task.FromResult(ResolvePermission(
+                invocation,
+                _summarizing || _blockedSessions.ContainsKey(invocation.SessionId)))
+#pragma warning restore MCPSDK001
+        };
+        var tools = new List<AIFunctionDeclaration> { AIFunctionFactory.Create(AuthenticateMcpAsync, "authenticate_mcp",
             "List configured MCP connection states when serverName is omitted. Provide an exact configured serverName "
-            + "to request local browser OAuth sign-in for a server needed by the current task. Never accepts tokens or callback URLs.")];
+            + "to request local browser OAuth sign-in for a server needed by the current task. Never accepts tokens or callback URLs.") };
         if (_historyTools is not null)
-            config.Tools = config.Tools.Concat(_historyTools.Create()).ToList();
-        config.OnUserInputRequest = async (request, _) =>
+            tools.AddRange(_historyTools.Create());
+        config.Tools = new SessionToolOptions { Definitions = tools };
+        config.Interaction = new SessionInteractionOptions
         {
-            var response = await RequestInputAsync(new AgentInputRequest(
-                "user_input", request.Question, request.Choices, request.AllowFreeform ?? true));
-            return new UserInputResponse
+            OnUserInputRequest = async (request, _) =>
             {
-                Answer = response.Answer ?? "",
-                WasFreeform = request.Choices?.Contains(response.Answer ?? "", StringComparer.Ordinal) != true
-            };
-        };
-        config.OnElicitationRequest = async request =>
-        {
-            var response = await RequestInputAsync(new AgentInputRequest(
-                "elicitation", request.Message,
-                RequestedSchema: request.RequestedSchema is null ? null : JsonSerializer.SerializeToElement(request.RequestedSchema),
-                Url: request.Url));
-            return new ElicitationResult
+                var response = await RequestInputAsync(new AgentInputRequest(
+                    "user_input", request.Question, request.Choices, request.AllowFreeform ?? true));
+                return new UserInputResponse
+                {
+                    Answer = response.Answer ?? "",
+                    WasFreeform = request.Choices?.Contains(response.Answer ?? "", StringComparer.Ordinal) != true
+                };
+            },
+            OnElicitationRequest = async request =>
             {
-#pragma warning disable GHCP001
-                Action = new GitHub.Copilot.Rpc.UIElicitationResponseAction(response.Action ?? "cancel"),
-#pragma warning restore GHCP001
-                Content = response.Content is { } content
-                    ? JsonSerializer.Deserialize<Dictionary<string, object>>(content.GetRawText()) : null
-            };
+                var response = await RequestInputAsync(new AgentInputRequest(
+                    "elicitation", request.Message,
+                    RequestedSchema: request.RequestedSchema is null ? null : JsonSerializer.SerializeToElement(request.RequestedSchema),
+                    Url: request.Url));
+                return new ElicitationResult
+                {
+#pragma warning disable MCPSDK001
+                    Action = new Microsoft.Copilot.Rpc.UIElicitationResponseAction(response.Action ?? "cancel"),
+#pragma warning restore MCPSDK001
+                    Content = response.Content is { } content
+                        ? JsonSerializer.Deserialize<Dictionary<string, object>>(content.GetRawText()) : null
+                };
+            }
         };
-        config.Streaming = true;
+        config.Events = new SessionEventOptions { Streaming = true };
         return config;
     }
+
+#pragma warning disable MCPSDK001
+    internal static Microsoft.Copilot.Rpc.PermissionDecision ResolvePermission(
+        PermissionInvocation invocation, bool maintenanceSuppressed)
+    {
+        if (maintenanceSuppressed)
+            return Microsoft.Copilot.Rpc.PermissionDecision.Reject("RepoYak is maintaining session history.");
+        if (invocation.HostAutoApprovalAllowed)
+            return Microsoft.Copilot.Rpc.PermissionDecision.ApproveOnce();
+        if (invocation.CanAcceptAssistedApproval)
+            return Microsoft.Copilot.Rpc.PermissionDecision.AcceptAssistedApproval();
+        return Microsoft.Copilot.Rpc.PermissionDecision.UserNotAvailable();
+    }
+#pragma warning restore MCPSDK001
 
     private Task<AgentInputResponse> RequestInputAsync(AgentInputRequest request) =>
         (_requestInput ?? throw new InvalidOperationException("No active A2A request can answer user input."))

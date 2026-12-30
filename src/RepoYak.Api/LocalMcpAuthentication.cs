@@ -1,10 +1,10 @@
-using GitHub.Copilot;
-using GitHub.Copilot.Rpc;
+using Microsoft.Copilot;
+using Microsoft.Copilot.Rpc;
 using System.Text.Json;
 
 namespace RepoYak.Api;
 
-#pragma warning disable GHCP001
+#pragma warning disable MCPSDK001
 
 public sealed class LocalMcpAuthentication(
     CopilotSession session,
@@ -111,7 +111,7 @@ public sealed class LocalMcpAuthentication(
                 using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 try
                 {
-                    await session.Rpc.Mcp.StopServerAsync(new McpStopServerRequest { ServerName = serverName! }, cleanup.Token);
+                    await session.Rpc.Mcp.StopServerAsync(serverName!, cancellationToken: cleanup.Token);
                 }
                 catch
                 {

@@ -27,7 +27,7 @@ Repository-native issues, milestones and change evidence live in the [OKF engine
 using the local IssuesSkill profile. Source implementation, integration and publication are tracked separately.
 The [generated changelog](docs/changelog.md) projects reconstructed releases and completed milestone Changes.
 
-Design material: [persistent task and session history proposal](docs/proposals/persistent-task-and-session-history.html),
+Implementation contract: [RFC-0003: Persistent Task and Session History](rfcs/published/rfc-0003.html),
 the published [RepoYak A2A host RFC](rfcs/published/rfc-0001.html), the draft
 [secret management](rfcs/drafts/secret-management.html), plus
 [authenticated A2A agents](rfcs/drafts/authenticated-a2a.html), and the
@@ -40,7 +40,7 @@ This is an **incubating host/tool**, not a published conformant Spec-Works part.
 [ADR 0001](adr/0001-spec-works-incubation.md) records the affiliation and staging exceptions.
 
 A local multi-agent A2A host backed by the Microsoft Copilot SDK for .NET
-(currently packaged as `GitHub.Copilot.SDK`). Each configured workspace
+(packaged as `Microsoft.Copilot.SDK`). Each configured workspace
 supplies an agent's knowledge, instructions, skills, and descriptive identity. Each agent owns a
 persistent Copilot session and a separate A2A task store. Workspaces can be ordinary document
 folders or Git repositories. Git support is detected from a `.git` file or directory at the
@@ -146,8 +146,11 @@ Workspace paths are not read from an environment variable. The folder name suppl
 
 The host is an ordinary application. **No Windows Service, installation, or service
 manager is involved.** `start` runs in the foreground by default. Use `start --background` on
-Windows to detach it; logs are appended to `host.log` in the host state directory. `serve` remains
-a foreground alias. Use other CLI invocations to manage agents or shut down the host:
+Windows to detach it; logs are appended to `host.log` in the host state directory. A Windows host
+shows the RepoYak yak/branch logo as a notification icon while it is running. Its tooltip reports the number of ready,
+listening agents, and clicking the icon opens the current status popup. The icon remains in
+sync as agents are added or removed. `serve` remains a foreground alias. Use other CLI
+invocations to manage agents or shut down the host:
 
 ```powershell
 # Terminal 1: start the host; Ctrl+C shuts down the host and all its agents.

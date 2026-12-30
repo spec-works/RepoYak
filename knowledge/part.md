@@ -27,7 +27,7 @@ SpecWorks conformity, supersede the host specification, or import external track
 - [Contributor guidance](../CONTRIBUTING.md)
 - [Product and usage documentation](../README.md)
 - [Host contract](../docs/host-contract.md)
-- [History and session design](../docs/proposals/persistent-task-and-session-history.html)
+- [History and session contract](../rfcs/published/rfc-0003.html)
 - [Incubation and affiliation decision](../adr/0001-spec-works-incubation.md)
 - [Source](../src/RepoYak.Api/RepoYak.Api.csproj) and [tests](../tests/RepoYak.Api.Tests/RepoYak.Api.Tests.csproj)
 

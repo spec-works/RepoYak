@@ -1,7 +1,7 @@
 # RepoYak host contract
 
 RepoYak is a Spec-Works project providing an agent host over workspace knowledge, skills,
-instructions, and the Microsoft Copilot SDK (currently packaged as `GitHub.Copilot.SDK`).
+instructions, and the Microsoft Copilot SDK (packaged as `Microsoft.Copilot.SDK`).
 This document describes the current 0.2 implementation,
 not an independent replacement for the underlying protocol specifications.
 
@@ -95,7 +95,7 @@ Without one, callers discover through the catalog; no default is inferred from l
 
 ### Advertised workspace skills
 
-[ADV-01 through ADV-29](proposals/advertised-skills.md) define opt-in discovery metadata.
+[ADV-01 through ADV-29](../rfcs/published/rfc-0002.html) define opt-in discovery metadata.
 The generic `agentic-workspace` skill stays first and unchanged. Other skills remain private unless
 their YAML `metadata` map contains the exact string `repoyak.advertise: "true"`; a YAML boolean
 does not opt in. The existing bounded workspace traversal is reused, excluding build/cache
