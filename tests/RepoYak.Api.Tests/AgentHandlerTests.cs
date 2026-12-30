@@ -2,7 +2,7 @@ using A2A;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Text;
 using System.Text.Json;
-using GitHub.Copilot;
+using Microsoft.Copilot;
 
 namespace RepoYak.Api.Tests;
 
@@ -263,25 +263,73 @@ public sealed class AgentHandlerTests
         var now = DateTimeOffset.UtcNow;
         var trace = new AtifTrajectory("task");
         trace.AddMessage("user", "Begin.");
-#pragma warning disable GHCP001
+#pragma warning disable MCPSDK001
         SessionEvent[] events =
         [
             new ToolExecutionStartEvent { Data = new() { ToolCallId = "call", ToolName = "read", TurnId = "turn", Arguments = JsonSerializer.SerializeToElement(new { password = "private-tool-argument" }) } },
             new ToolExecutionCompleteEvent { Data = new() { ToolCallId = "call", TurnId = "turn", Success = true, Result = new() { Content = "private-tool-output" } } },
             new AssistantMessageEvent { Data = new() { MessageId = "public", TurnId = "turn", Content = "Public answer", ReasoningText = "private-reasoning", EncryptedContent = "private-ciphertext" } },
-            new AssistantMessageEvent { Data = new() { MessageId = "child", TurnId = "child", Content = "private-subagent-message", ParentToolCallId = "call" } },
+            new AssistantTurnStartEvent { Data = new() { TurnId = "child", ParentToolCallId = "call" } },
+            new AssistantMessageEvent { Data = new() { MessageId = "child", TurnId = "child", Content = "private-subagent-message" } },
             new AssistantMessageEvent { Data = new() { MessageId = "analysis", TurnId = "turn", Content = "private-analysis-message", Phase = "analysis" } }
         ];
-#pragma warning restore GHCP001
+#pragma warning restore MCPSDK001
+        var childTurns = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in events)
         {
-            if (AgentTraceEvent.FromSdkEvent(item, now) is { } projected) trace.Record(projected);
+            if (AgentTraceEvent.FromSdkEvent(item, now, childTurns) is { } projected) trace.Record(projected);
         }
         var json = trace.Finish("completed").Data!.Value.GetRawText();
         Assert.Contains("Public answer", json);
         Assert.Contains("function_name", json);
         Assert.DoesNotContain("private-", json);
     }
+
+#pragma warning disable MCPSDK001
+    [Fact]
+    public void PermissionPolicyUsesManagedApprovalCapabilities()
+    {
+        var ordinary = new PermissionInvocation
+        {
+            SessionId = "ordinary",
+            ApprovalPolicy = new PermissionApprovalPolicy
+            {
+                HostAutoApprovalAllowed = true,
+                CanAcceptAssistedApproval = false
+            }
+        };
+        var assisted = new PermissionInvocation
+        {
+            SessionId = "managed",
+            ManagedSettingsEnabled = true,
+            ApprovalPolicy = new PermissionApprovalPolicy
+            {
+                HostAutoApprovalAllowed = false,
+                CanAcceptAssistedApproval = true
+            }
+        };
+        var denied = new PermissionInvocation
+        {
+            SessionId = "managed-denied",
+            ManagedSettingsEnabled = true,
+            ApprovalPolicy = new PermissionApprovalPolicy
+            {
+                HostAutoApprovalAllowed = false,
+                CanAcceptAssistedApproval = false
+            }
+        };
+
+        Assert.IsType<Microsoft.Copilot.Rpc.PermissionDecisionApproveOnce>(
+            CopilotAgentService.ResolvePermission(ordinary, maintenanceSuppressed: false));
+        var assistedDecision = Assert.IsType<Microsoft.Copilot.Rpc.PermissionDecisionApproveOnce>(
+            CopilotAgentService.ResolvePermission(assisted, maintenanceSuppressed: false));
+        Assert.NotNull(assistedDecision.DecisionContext);
+        Assert.IsType<Microsoft.Copilot.Rpc.PermissionDecisionUserNotAvailable>(
+            CopilotAgentService.ResolvePermission(denied, maintenanceSuppressed: false));
+        Assert.IsType<Microsoft.Copilot.Rpc.PermissionDecisionReject>(
+            CopilotAgentService.ResolvePermission(ordinary, maintenanceSuppressed: true));
+    }
+#pragma warning restore MCPSDK001
 
     [Fact]
     public async Task ExplicitNewSession_ReturnsMessageWithoutTask()

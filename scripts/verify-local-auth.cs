@@ -1,7 +1,7 @@
 #:project ../src/RepoYak.Api/RepoYak.Api.csproj
 #:property PublishAot=false
 
-using GitHub.Copilot;
+using Microsoft.Copilot;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -16,7 +16,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-#pragma warning disable GHCP001
+#pragma warning disable MCPSDK001
 
 if (args is not [var runtimePath, var stateDirectory])
 {
@@ -126,36 +126,43 @@ environment["COPILOT_DISABLE_KEYTAR"] = "1";
 await using var client = new CopilotClient(new CopilotClientOptions
 {
     Mode = CopilotClientMode.Empty,
-    BaseDirectory = stateDirectory,
-    UseLoggedInUser = false,
-    Environment = environment,
-    Connection = RuntimeConnection.ForStdio(path: runtimePath)
+    GitHub = new() { UseLoggedInUser = false },
+    Runtime = CreateRuntimeConnection(runtimePath, stateDirectory, environment)
 });
 await client.StartAsync(timeout.Token);
 LocalMcpAuthentication? authentication = null;
-SessionConfig Configure() => new()
+CreateSessionOptions Configure() => new()
 {
     EnableConfigDiscovery = false,
-    AvailableTools = new ToolSet().AddCustom("authenticate_mcp"),
-    Tools = [AIFunctionFactory.Create((string? serverName = null) => authentication!.InvokeAsync(serverName), "authenticate_mcp")],
-    OnPermissionRequest = PermissionHandler.ApproveAll,
-    McpOAuthTokenStorage = McpOAuthTokenStorageMode.InMemory,
-    McpServers = new Dictionary<string, McpServerConfig>
+    Tools = new()
     {
-        ["auth-check"] = new McpHttpServerConfig
+        AvailableTools = new ToolSet().AddCustom("authenticate_mcp"),
+        Definitions = [AIFunctionFactory.Create((string? serverName = null) => authentication!.InvokeAsync(serverName), "authenticate_mcp")]
+    },
+    Permissions = new() { OnRequest = PermissionHandler.ApproveAll },
+    Mcp = new()
+    {
+        OauthTokenStorage = McpOAuthTokenStorageMode.InMemory,
+        Servers = new Dictionary<string, McpServerConfig>
         {
-            Url = origin + "/mcp", OauthClientId = "repoyak-auth-check", OauthPublicClient = true
+            ["auth-check"] = new McpHttpServerConfig
+            {
+                Url = origin + "/mcp", OauthClientId = "repoyak-auth-check", OauthPublicClient = true
+            }
         }
     },
-    OnEvent = evt =>
+    Events = new()
     {
-        if (evt is SessionMcpServerStatusChangedEvent status)
+        OnEvent = evt =>
         {
-            Console.WriteLine("MCP status: " + status.Data.Status + "; has error: " + !string.IsNullOrEmpty(status.Data.Error));
-        }
-        else if (evt is McpOauthRequiredEvent)
-        {
-            Console.WriteLine("MCP OAuth required event.");
+            if (evt is SessionMcpServerStatusChangedEvent status)
+            {
+                Console.WriteLine("MCP status: " + status.Data.Status + "; has error: " + !string.IsNullOrEmpty(status.Data.Error));
+            }
+            else if (evt is McpOauthRequiredEvent)
+            {
+                Console.WriteLine("MCP OAuth required event.");
+            }
         }
     }
 };
@@ -291,3 +298,11 @@ foreach (var failure in new[] { "access_denied", "invalid_state", "invalid_code"
     Console.WriteLine("Rejected OAuth scenario did not authenticate: " + failure);
 }
 await app.StopAsync(timeout.Token);
+
+static RuntimeConnection CreateRuntimeConnection(
+    string runtimePath, string baseDirectory, IReadOnlyDictionary<string, string> environment)
+{
+    var runtime = RuntimeConnection.ForSpawnedStdio(path: runtimePath, environment: environment);
+    runtime.BaseDirectory = baseDirectory;
+    return runtime;
+}

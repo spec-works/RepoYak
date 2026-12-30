@@ -1,7 +1,7 @@
 # RepoYak host contract
 
 RepoYak is a Spec-Works project providing an agent host over workspace knowledge, skills,
-instructions, and the Microsoft Copilot SDK (currently packaged as `GitHub.Copilot.SDK`).
+instructions, and the Microsoft Copilot SDK (packaged as `Microsoft.Copilot.SDK`).
 This document describes the current 0.2 implementation,
 not an independent replacement for the underlying protocol specifications.
 

@@ -143,8 +143,10 @@ agents previously removed. With no initial path there is no root/default A2A age
 
 Leave the terminal running. Ctrl+C or `repoyak stop` shuts down the host and all its agents while
 preserving registrations and saved sessions. `repoyak start --background` detaches the host on
-Windows and appends logs to `host.log` in its state directory. `serve` remains a foreground alias.
-On macOS, use foreground `start`; `--background` is not supported. No launch agent is installed.
+Windows and appends logs to `host.log` in its state directory. A running Windows host also adds
+a RepoYak notification icon; its tooltip and click popup report how many agents are listening.
+`serve` remains a foreground alias. On macOS, use foreground `start`; `--background` is not
+supported. No launch agent is installed.
 Do not register a
 Windows Service, scheduled task, or auto-start mechanism unless explicitly requested. From an
 agent harness, use its supported long-lived process/terminal mechanism and verify
