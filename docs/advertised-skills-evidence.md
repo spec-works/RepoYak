@@ -1,6 +1,6 @@
 # Advertised workspace skills: acceptance evidence
 
-Feature contract: [ADV-01 through ADV-29](proposals/advertised-skills.md), imported from
+Feature contract: [ADV-01 through ADV-29](../rfcs/published/rfc-0002.html), imported from
 `70f2d1cbc41c577edc96bf80474e361e10ab3b2d`. Implementation baseline: fetched upstream `main`
 at `f09f1d06095d931aa420d3ab053075eee44ec3a4`, not the proposal commit's source baseline.
 No prior uncommitted implementation or production checkout/state was used.

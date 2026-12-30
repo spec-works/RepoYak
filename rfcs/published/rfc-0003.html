@@ -3,15 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>RepoYak Proposal: Persistent Task and Session History</title>
-  <script>
-    (() => {
-      const param = new URLSearchParams(window.location.search).get("scoutTheme");
-      const theme =
-        param || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-      document.documentElement.setAttribute("data-theme", theme);
-    })();
-  </script>
+  <title>RFC-0003: Persistent Task and Session History</title>
+  <link rel="version-history" href="../index.html#rfc-0003">
   <style>
     :root {
       color-scheme: light;
@@ -90,17 +83,20 @@
   </style>
 </head>
 <body>
-<main>
+<main itemscope itemtype="https://schema.org/TechArticle">
+  <meta itemprop="identifier" content="RFC-0003">
+  <meta itemprop="version" content="published">
+  <meta itemprop="datePublished" content="2026-12-22">
   <header>
-    <p class="badge">Task archive, session registry, date recall and daily compaction implemented in source</p>
-    <h1>Persistent Task and Session History</h1>
-    <p class="meta">RepoYak &middot; Updated 29 November 2026 &middot; Local personal-agent profile</p>
-    <p><strong>Recommendation:</strong> introduce a durable local history ledger for A2A tasks and an explicit registry of physical SDK conversations. Treat today's conversation as working context and pair daily rotation with end-of-day synthesis of source-linked memories and bounded next-day recall. Ship persistence and retrieval first, then the combined daily compaction cycle. Daily sessions need not align exactly with midnight: rotate between tasks rather than interrupt active execution.</p>
-    <p>Prepared against the current local implementation and the imported <a href="../design-notes/agents-tasks-and-sessions.md">Design Note: Agents, Tasks, and Sessions</a>. This document proposes changes; the <a href="../specification.html">implementation specification</a> and <a href="../host-contract.md">host contract</a> remain descriptions of existing behavior.</p>
+    <p class="badge">RepoYak RFC-0003 &middot; Published</p>
+    <h1 itemprop="name">Persistent Task and Session History</h1>
+    <p class="meta">D. Miller &middot; 22 December 2026 &middot; Local personal-agent profile</p>
+    <p><strong>Abstract:</strong> RepoYak maintains a durable local history ledger for A2A tasks and an explicit registry of physical SDK conversations. The host treats the current conversation as working context and can pair daily rotation with end-of-day synthesis of source-linked memories and bounded next-day recall. Daily sessions need not align exactly with midnight: the host rotates between tasks rather than interrupting active execution.</p>
+    <p>This published specification records the persistence, session, recall, and daily-memory contract implemented by RepoYak. It incorporates the <a href="../../docs/design-notes/agents-tasks-and-sessions.md">Design Note: Agents, Tasks, and Sessions</a>; the <a href="../../docs/specification.html">implementation specification</a> and <a href="../../docs/host-contract.md">host contract</a> remain broader descriptions of host behavior.</p>
   </header>
   <nav aria-label="Contents">
     <strong>Contents</strong>
-    <p><a href="#source">Source and interpretation</a> &middot; <a href="#baseline">Current implementation</a> &middot; <a href="#outcomes">User outcomes</a> &middot; <a href="#model">Domain model</a> &middot; <a href="#storage">Storage</a> &middot; <a href="#sessions">Daily sessions</a> &middot; <a href="#recovery">Recovery</a> &middot; <a href="#recall">Recall and summaries</a> &middot; <a href="#privacy">Privacy</a> &middot; <a href="#delivery">Delivery and tests</a> &middot; <a href="#decisions">Decisions</a> &middot; <a href="#references">References</a></p>
+    <p><a href="#source">Source and interpretation</a> &middot; <a href="#baseline">Current implementation</a> &middot; <a href="#outcomes">User outcomes</a> &middot; <a href="#model">Domain model</a> &middot; <a href="#storage">Storage</a> &middot; <a href="#sessions">Daily sessions</a> &middot; <a href="#recovery">Recovery</a> &middot; <a href="#recall">Recall and summaries</a> &middot; <a href="#privacy">Privacy</a> &middot; <a href="#delivery">Delivery and tests</a> &middot; <a href="#decisions">Follow-on considerations</a> &middot; <a href="#references">References</a></p>
   </nav>
 
   <section id="source">
@@ -108,7 +104,7 @@
     <p>The supplied note was imported on 22 November 2026 from <code>Design Note Agents, Tasks, and Sessions_4223.md</code> in the user's Downloads folder. The repository copy preserves its text, with line endings/final newline normalized. Original-file SHA-256: <code>FAD5180DFBC3C7C838A570822A640DB8D06F1D31AFDFB28AFC036E34E4FE02E0</code>. It is design input, not an adopted requirement or an attribution of authorship.</p>
     <div class="table-wrap">
       <table>
-        <caption>How the imported note affects this proposal</caption>
+        <caption>How the imported note affects this specification</caption>
         <thead><tr><th>Design-note principle</th><th>Proposed treatment</th></tr></thead>
         <tbody>
           <tr><td>One owning agent per task</td><td>Adopt. Store immutable owner identity. A caller can request cancellation; the owning agent's host applies the state transition. Human acceptance remains separate from execution completion.</td></tr>
@@ -118,7 +114,7 @@
           <tr><td>A cut carries nothing automatically</td><td>Revised by the user's daily-memory rationale on 27 November 2026: do not copy the previous transcript, but pair a fresh daily conversation with bounded, source-linked recall of synthesized memories. This is a separate host-controlled context policy, not execution continuation.</td></tr>
           <tr><td>User-local day, possibly ending at 4 a.m.</td><td>Persist the local operator's timezone and cutoff policy. Calendar dates and workday dates are distinct query modes; historical assignments are not silently relabeled.</td></tr>
           <tr><td>Summaries first, raw history second</td><td>Adopt as a recall strategy. Summaries are derived, versioned, and evidence-linked; factual counts come from task records, not model summaries.</td></tr>
-          <tr><td>Agent creation is cheap; catalogs organize without moving storage</td><td>Keep identity independent of membership. Name/purpose-only creation, archival UI, nested catalogs, and routing are adjacent proposals, not prerequisites for persistence.</td></tr>
+          <tr><td>Agent creation is cheap; catalogs organize without moving storage</td><td>Keep identity independent of membership. Name/purpose-only creation, archival UI, nested catalogs, and routing are follow-on work, not prerequisites for persistence.</td></tr>
         </tbody>
       </table>
     </div>
@@ -293,33 +289,33 @@
   </section>
 
   <section id="decisions">
-    <h2>11. Decisions for review</h2>
+    <h2>11. Non-normative follow-on considerations</h2>
     <ol>
-      <li><strong>Storage placement:</strong> accept a host-wide private SQLite ledger with agent-scoped export, or prefer live per-agent ledgers for portability?</li>
+      <li><strong>Storage placement:</strong> the accepted design is a host-wide private SQLite ledger. Agent-scoped export is an operational follow-on capability, not a change to the storage boundary.</li>
       <li><strong>Resolved &mdash; meaning of session:</strong> a physical SDK conversation, with flexible daily boundaries. Rotate between tasks, not forcibly at midnight; do not create logical slice identities as sessions.</li>
       <li><strong>Resolved &mdash; daily context lifecycle:</strong> daily sessions are the user's working-context boundary, paired with end-of-day synthesis and next-day recall of source-linked, revisable memories. Design and ship rotation with memory continuity rather than as an isolated reset; persistence can still ship first.</li>
-      <li><strong>Day policy:</strong> midnight calendar day as default, or an explicit workday cutoff such as 4 a.m.? Decide default query semantics and travel/timezone-change behavior.</li>
-      <li><strong>History coverage:</strong> is a durable public task archive plus user/assistant projection sufficient, or is a broader raw runtime archive required? A broader archive needs a separate privacy/retention design.</li>
+      <li><strong>Day policy:</strong> midnight is the calendar-day default; operators can configure a workday cutoff such as 4 a.m. Travel and timezone-change behavior remains an operational policy concern, while historical assignments remain unchanged.</li>
+      <li><strong>History coverage:</strong> this RFC defines a durable public task archive plus a user/assistant projection. A broader raw runtime archive would require a separate privacy and retention design.</li>
       <li><strong>Memory policy:</strong> after the workday ends and one hour without tasks, summarize the outgoing session and retire it. No separate history session or request-path synthesis. Operator controls, semantic relevance selection and richer correction/supersession remain open. Raw transcript carry-forward and automatic execution of commitments are not intended. Costs and confidentiality apply independently of persistence.</li>
-      <li><strong>Retention and identity migration:</strong> keep until explicit deletion, and require explicit history-scope migration for workspace moves? Define whether archival hides discovery without stopping execution.</li>
+      <li><strong>Retention and identity migration:</strong> history is retained until explicit deletion, and workspace moves require explicit history-scope migration. Operator-facing deletion, export, and archive/revive workflows remain follow-on work.</li>
     </ol>
-    <p>The imported note's questions about saga failure/retry/compensation, conference ownership, router bottlenecks, effortless agent creation, and cross-agent memory remain valid. Preserve room for them without making durable task storage depend on solving orchestration.</p>
+    <p>The imported note's questions about saga failure/retry/compensation, conference ownership, router bottlenecks, effortless agent creation, and cross-agent memory remain valid. They are follow-on design work and do not alter the durable task and session-history contract in this RFC.</p>
   </section>
 
   <section id="references">
     <h2>12. Evidence and references</h2>
     <ul>
-      <li><a href="../design-notes/agents-tasks-and-sessions.md">Imported design note</a> &mdash; source text, preserved without editorial changes.</li>
-      <li><a href="../specification.html#tasks">Implemented task contract</a>, <a href="../specification.html#sessions">session continuity</a>, and <a href="../specification.html#local-authentication">local MCP authentication</a> &mdash; current constraints, not proposed persistence.</li>
+      <li><a href="../../docs/design-notes/agents-tasks-and-sessions.md">Imported design note</a> &mdash; source text, preserved without editorial changes.</li>
+      <li><a href="../../docs/specification.html#tasks">Implemented task contract</a>, <a href="../../docs/specification.html#sessions">session continuity</a>, and <a href="../../docs/specification.html#local-authentication">local MCP authentication</a> &mdash; current host constraints.</li>
       <li><a href="../../src/RepoYak.Api/AgentRegistry.cs">AgentRegistry</a>, <a href="../../src/RepoYak.Api/CopilotAgentService.cs">CopilotAgentService</a>, <a href="../../src/RepoYak.Api/RepositoryAgentHandler.cs">RepositoryAgentHandler</a>, and <a href="../../src/RepoYak.Api/InputAwareA2AServer.cs">InputAwareA2AServer</a> &mdash; inspected integration seams.</li>
       <li><a href="../../src/RepoYak.Api/RepoYak.Api.csproj">Pinned dependency versions</a> &mdash; SDK 1.0.28 historical APIs verified against installed XML contracts, not unverified assumptions about upstream main.</li>
       <li><a href="https://a2a-protocol.org/v1.0.0/specification/">A2A specification version referenced by RepoYak</a> and <a href="https://a2a-protocol.org/latest/topics/life-of-a-task/">current task-lifecycle explanation</a> &mdash; terminal-task immutability and correlation; pin the installed package's actual behavior before implementation.</li>
-      <li><a href="https://www.ietf.org/archive/id/draft-rosenberg-aiproto-framework-00.html#section-2.3">Rosenberg/Jennings draft-00, section 2.3</a> &mdash; five interaction patterns, historical work in progress. This proposal's task ownership mapping is its own interpretation.</li>
+      <li><a href="https://www.ietf.org/archive/id/draft-rosenberg-aiproto-framework-00.html#section-2.3">Rosenberg/Jennings draft-00, section 2.3</a> &mdash; five interaction patterns, historical work in progress. This RFC's task-ownership mapping is its own interpretation.</li>
       <li><a href="https://ai-catalog.io/spec/">AI Catalog specification</a> &mdash; retrieved release-candidate status/nesting, not a claim of existing RepoYak nested-catalog support.</li>
       <li><a href="https://sqlite.org/appfileformat.html">SQLite application-file rationale</a>, <a href="https://sqlite.org/wal.html">WAL</a>, and <a href="https://sqlite.org/backup.html">Online Backup API</a> &mdash; storage design references, not new adopted dependencies.</li>
     </ul>
   </section>
-  <footer>Draft for review &middot; Updated 27 November 2026 &middot; <a href="#source">Source provenance</a></footer>
+  <footer>Published 22 December 2026 &middot; <a href="#source">Source provenance</a></footer>
 </main>
 </body>
 </html>

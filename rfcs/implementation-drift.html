@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RepoYak RFC Implementation Drift Log</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #fff; --fg: #202124; --muted: #5f6368; --rule: #b8bec6;
+      --accent: #0b5fb8; --soft: #e8f2ff; --code: #edf5ff;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #15171a; --fg: #e8eaed; --muted: #bdc1c6; --rule: #59636e;
+        --accent: #74aef8; --soft: #142b46; --code: #14263a;
+      }
+    }
+    body {
+      max-width: 960px; margin: 0 auto; padding: 2.25rem 1.25rem 5rem;
+      background: var(--bg); color: var(--fg);
+      font: 16px/1.55 Georgia, "Times New Roman", serif;
+    }
+    h1, h2, h3 { color: var(--accent); font-family: Arial, sans-serif; line-height: 1.3; }
+    h1 { border-bottom: 3px double var(--accent); padding-bottom: .7rem; }
+    h2 { border-top: 2px solid var(--accent); margin-top: 2.4rem; padding-top: .8rem; }
+    a { color: var(--accent); }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: .94rem; }
+    th, td { border: 1px solid var(--rule); padding: .5rem .65rem; text-align: left; vertical-align: top; }
+    th { background: var(--soft); font-family: Arial, sans-serif; }
+    code { background: var(--code); padding: .08rem .22rem; }
+    .meta { color: var(--muted); }
+    footer { border-top: 1px solid var(--rule); margin-top: 3rem; padding-top: 1rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>RepoYak RFC Implementation Drift Log</h1>
+    <p class="meta">Last reviewed 30 December 2026. This mutable log records known
+      differences found while moving existing proposals into the RFC lifecycle. It does
+      not amend published RFC content.</p>
+  </header>
+  <main>
+    <h2>Open differences</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>RFC</th>
+          <th>Specification behavior</th>
+          <th>Current implementation</th>
+          <th>Possible resolution</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>HIST-001</td>
+          <td><a href="published/rfc-0003.html#privacy">RFC-0003</a>, Privacy and lifecycle</td>
+          <td>The privacy section calls for explicit agent-, task-, and date-range
+            history deletion and for versioned, agent-scoped history export.</td>
+          <td>The task store can delete an individual task record and removes dependent
+            projections and current daily memories, but the host exposes no corresponding
+            operator workflow for confirmed task/date-range deletion, agent export, or
+            coordinated deletion of SDK transcripts and backups.</td>
+          <td>Implement and test the operator-facing workflows, or narrow the requirement
+            in a replacement RFC to describe deletion and export as future work.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>Review findings with no implementation difference</h2>
+    <table>
+      <thead>
+        <tr><th>Document</th><th>Finding</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><a href="published/rfc-0002.html">RFC-0002</a></td>
+          <td>No unresolved difference found. The implementation and tests cover the
+            published ADV-01 through ADV-29 requirements, including the accepted behavior
+            for an empty description override.</td>
+        </tr>
+        <tr>
+          <td><a href="drafts/copilot-sdk-migration.html">Microsoft Copilot SDK migration draft</a></td>
+          <td>The migration was implemented and merged as
+            <a href="https://github.com/spec-works/RepoYak/pull/16">PR #16</a> on
+            23 December 2026. The current baseline uses
+            <code>Microsoft.Copilot.SDK 2.0.16</code>.</td>
+        </tr>
+      </tbody>
+    </table>
+  </main>
+  <footer>
+    Resolve entries by implementing the described behavior or by publishing a replacement
+    RFC. Do not edit an immutable published RFC to close a drift item.
+  </footer>
+</body>
+</html>
