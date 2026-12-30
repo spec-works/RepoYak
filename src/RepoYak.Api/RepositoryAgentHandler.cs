@@ -10,6 +10,7 @@ public sealed class RepositoryAgentHandler(IAgentRuntime agent, ILogger<Reposito
 {
     private readonly ConcurrentDictionary<string, PendingInput> _pendingInputs = new();
     private readonly ConcurrentDictionary<string, PendingAuthentication> _pendingAuthentications = new();
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _trajectoryExecutions = new();
 
     public bool IsAwaitingAuthentication(AgentTask task) =>
         task.Status.State == TaskState.AuthRequired
@@ -36,6 +37,17 @@ public sealed class RepositoryAgentHandler(IAgentRuntime agent, ILogger<Reposito
             throw new A2AException("This input request has already been answered.", A2AErrorCode.InvalidParams);
         }
         _ = ParseInputReply(pending, message);
+    }
+
+    public async Task CancelAsync(RequestContext context, AgentEventQueue eventQueue, CancellationToken cancellationToken)
+    {
+        if (_trajectoryExecutions.TryGetValue(context.TaskId, out var execution))
+        {
+            var published = await execution.Task.WaitAsync(cancellationToken);
+            _trajectoryExecutions.TryRemove(context.TaskId, out _);
+            if (published) return;
+        }
+        await new TaskUpdater(eventQueue, context.TaskId, context.ContextId).CancelAsync(cancellationToken: cancellationToken);
     }
 
     public async Task ExecuteAsync(
@@ -88,6 +100,28 @@ public sealed class RepositoryAgentHandler(IAgentRuntime agent, ILogger<Reposito
             throw new A2AException(exception.Message, A2AErrorCode.InvalidParams);
         }
 
+        var completion = AtifTrajectory.IsAccepted(context.Configuration)
+            ? new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously) : null;
+        if (completion is not null) _trajectoryExecutions[context.TaskId] = completion;
+        try
+        {
+            await ExecuteWorkAsync(context, eventQueue, cancellationToken, completion);
+        }
+        finally
+        {
+            if (completion is not null)
+            {
+                completion.TrySetResult(false);
+                if (!completion.Task.Result)
+                    _trajectoryExecutions.TryRemove(context.TaskId, out _);
+            }
+        }
+    }
+
+    private async Task ExecuteWorkAsync(RequestContext context, AgentEventQueue eventQueue,
+        CancellationToken cancellationToken, TaskCompletionSource<bool>? trajectoryCompletion)
+    {
+        var userText = context.UserText!;
         var updater = new TaskUpdater(eventQueue, context.TaskId, context.ContextId);
         if (!context.IsContinuation)
         {
@@ -100,7 +134,7 @@ public sealed class RepositoryAgentHandler(IAgentRuntime agent, ILogger<Reposito
         await updater.StartWorkAsync(cancellationToken: cancellationToken);
         using var inputGate = new SemaphoreSlim(1, 1);
         using var eventGate = new SemaphoreSlim(1, 1);
-        var trajectory = AtifTrajectory.IsAccepted(context.Configuration) ? new AtifTrajectory(context.TaskId) : null;
+        var trajectory = trajectoryCompletion is null ? null : new AtifTrajectory(context.TaskId);
         trajectory?.AddMessage("user", userText);
         async Task ExportTrajectoryAsync(string outcome, string? message, CancellationToken token)
         {
@@ -276,6 +310,11 @@ public sealed class RepositoryAgentHandler(IAgentRuntime agent, ILogger<Reposito
         catch (OperationCanceledException)
         {
             await ExportTrajectoryAsync("canceled", null, CancellationToken.None);
+            if (trajectoryCompletion is not null)
+            {
+                await updater.CancelAsync(cancellationToken: CancellationToken.None);
+                trajectoryCompletion.TrySetResult(true);
+            }
             throw;
         }
         if (trajectory is null || context.Configuration?.AcceptedOutputModes?.Contains("text/plain", StringComparer.OrdinalIgnoreCase) == true)
