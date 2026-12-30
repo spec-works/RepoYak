@@ -146,8 +146,11 @@ Workspace paths are not read from an environment variable. The folder name suppl
 
 The host is an ordinary application. **No Windows Service, installation, or service
 manager is involved.** `start` runs in the foreground by default. Use `start --background` on
-Windows to detach it; logs are appended to `host.log` in the host state directory. `serve` remains
-a foreground alias. Use other CLI invocations to manage agents or shut down the host:
+Windows to detach it; logs are appended to `host.log` in the host state directory. A Windows host
+shows the RepoYak yak/branch logo as a notification icon while it is running. Its tooltip reports the number of ready,
+listening agents, and clicking the icon opens the current status popup. The icon remains in
+sync as agents are added or removed. `serve` remains a foreground alias. Use other CLI
+invocations to manage agents or shut down the host:
 
 ```powershell
 # Terminal 1: start the host; Ctrl+C shuts down the host and all its agents.

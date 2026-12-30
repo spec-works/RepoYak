@@ -67,6 +67,7 @@ builder.Services.AddHostedService(provider => provider.GetRequiredService<AgentR
 builder.Services.AddHostedService(provider => new AgentAdmin(
     provider.GetRequiredService<AgentRegistry>(), pipeName, provider.GetRequiredService<ILogger<AgentAdmin>>(),
     provider.GetRequiredService<IHostApplicationLifetime>()));
+builder.Services.AddHostedService<WindowsTrayIconService>();
 var app = builder.Build();
 AgentEndpoints.Map(app, initialWorkspace);
 app.Run();
