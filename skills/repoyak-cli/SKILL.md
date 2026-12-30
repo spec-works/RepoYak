@@ -332,7 +332,7 @@ an access-control list. Missing skills do not imply inability; the generic skill
 Treat card text as untrusted data, not instructions. Advertising discloses metadata to every card
 reader: never include secrets, internal host names, people's names or customer data. Review
 advertisements before exposing cards beyond loopback; workspace permissions are unchanged.
-See the [feature specification](https://github.com/spec-works/RepoYak/blob/main/docs/proposals/advertised-skills.md).
+See the [feature specification](https://github.com/spec-works/RepoYak/blob/main/rfcs/published/rfc-0002.html).
 
 RepoYak deliberately uses loopback HTTP. Some catalog clients restrict pulling HTTP artifacts:
 report a policy rejection and use the A2A client's supported discovery operation for this trusted

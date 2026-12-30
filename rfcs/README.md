@@ -33,6 +33,10 @@ behavior, publish a replacement RFC instead.
 - links to errata;
 - the immutable published-document checksum.
 
+Known differences found during implementation review are tracked separately in
+[the implementation drift log](implementation-drift.html). The log is mutable
+review state; it does not amend published RFC content.
+
 Draft and published RFCs link to their stable registry anchor in `index.html` through
 `rel="version-history"`. The registry may change as lifecycle metadata changes; the
 published RFC body may not. Drafts are mutable and are not checked for drift from the

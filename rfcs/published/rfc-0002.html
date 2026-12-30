@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RFC-0002: Advertising Workspace Skills in Agent Cards</title>
+  <link rel="version-history" href="../index.html#rfc-0002">
+  <style>
+    :root { color-scheme: light dark; --bg:#fff; --fg:#202124; --muted:#5f6368; --rule:#b8bec6; --code:#edf5ff; --accent:#0b5fb8; --soft:#e8f2ff; --deep:#084b92; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#15171a; --fg:#e8eaed; --muted:#bdc1c6; --rule:#59636e; --code:#14263a; --accent:#74aef8; --soft:#142b46; --deep:#a7ccff; } }
+    html { scroll-behavior:smooth; }
+    body { max-width:860px; margin:0 auto; padding:2.25rem 1.25rem 5rem; background:var(--bg); color:var(--fg); font:16px/1.55 Georgia,"Times New Roman",serif; }
+    header { border-bottom:3px double var(--accent); padding-bottom:1rem; }
+    .rfc-title { display:grid; grid-template-columns:1fr auto; gap:.35rem 1rem; font:.9rem Arial,sans-serif; }
+    .series { color:var(--deep); font-weight:700; }
+    h1 { color:var(--deep); font:1.8rem/1.2 Arial,sans-serif; margin:1.4rem 0 .4rem; text-align:center; }
+    .subtitle { color:var(--muted); font-style:italic; text-align:center; }
+    h2,h3,h4 { font-family:Arial,sans-serif; line-height:1.3; scroll-margin-top:1rem; }
+    h2 { border-top:2px solid var(--accent); padding-top:.9rem; margin-top:2.4rem; font-size:1.35rem; }
+    h3 { color:var(--deep); margin-top:1.8rem; font-size:1.1rem; }
+    a { color:var(--accent); } p,li,dd { overflow-wrap:anywhere; }
+    nav,.note { border:1px solid var(--accent); border-left-width:5px; background:var(--soft); margin:1.5rem 0; padding:1rem 1.25rem; }
+    nav h2 { border:0; margin:0 0 .5rem; padding:0; font-size:1.1rem; }
+    nav ul { margin:0; padding-left:1.6rem; }
+    code,pre { font-family:"Courier New",Courier,monospace; font-size:.9em; }
+    code { background:var(--code); color:var(--deep); padding:.08rem .22rem; }
+    pre { white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid var(--accent); border-left-width:4px; background:var(--code); padding:.85rem 1rem; }
+    table { width:100%; border-collapse:collapse; margin:1rem 0; font-size:.94rem; }
+    th,td { border:1px solid var(--rule); padding:.45rem .6rem; text-align:left; vertical-align:top; }
+    th { background:var(--soft); color:var(--deep); font-family:Arial,sans-serif; }
+    .normative { color:var(--deep); font-weight:700; }
+    footer { border-top:1px solid var(--rule); margin-top:3rem; padding-top:1rem; color:var(--muted); }
+    @media print { body { max-width:none; padding:0; } nav { display:none; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="rfc-title">
+      <span class="series">RepoYak RFC-0002</span><span>M. Weitzel</span>
+      <span>Category: Standards Track</span><span>22 December 2026</span>
+      <span>Published</span><span>Obsoletes: None</span>
+    </div>
+    <h1>Advertising Workspace Skills in Agent Cards</h1>
+    <p class="subtitle">Opt-in discovery metadata for workspace-authored Agent Skills</p>
+  </header>
+  <main itemscope itemtype="https://schema.org/TechArticle">
+    <meta itemprop="identifier" content="RFC-0002">
+    <meta itemprop="version" content="published">
+    <meta itemprop="datePublished" content="2026-12-22">
+    <nav aria-label="Table of contents"><h2>Table of Contents</h2><div class="toc">
+<ul>
+<li><a href="#abstract">Abstract</a></li>
+<li><a href="#status">Status of This Memo</a></li>
+<li><a href="#introduction">Introduction</a><ul>
+<li><a href="#motivating-scenarios">Motivating Scenarios</a></li>
+<li><a href="#why-advertising-is-opt-in">Why Advertising Is Opt-In</a></li>
+<li><a href="#goals">Goals</a></li>
+<li><a href="#non-goals">Non-Goals</a></li>
+<li><a href="#notational-conventions">Notational Conventions</a></li>
+</ul>
+</li>
+<li><a href="#marking-a-skill-for-advertisement">Marking a Skill for Advertisement</a><ul>
+<li><a href="#defined-keys">Defined Keys</a></li>
+</ul>
+</li>
+<li><a href="#card-generation">Card Generation</a><ul>
+<li><a href="#discovery-scope">Discovery Scope</a></li>
+<li><a href="#mapping-to-agentskill">Mapping to AgentSkill</a></li>
+<li><a href="#the-generic-skill">The Generic Skill</a></li>
+<li><a href="#invalid-skills">Invalid Skills</a></li>
+<li><a href="#limits">Limits</a></li>
+<li><a href="#refresh">Refresh</a></li>
+</ul>
+</li>
+<li><a href="#http-considerations">HTTP Considerations</a></li>
+<li><a href="#caller-behaviour">Caller Behaviour</a></li>
+<li><a href="#security-considerations">Security Considerations</a></li>
+<li><a href="#privacy-considerations">Privacy Considerations</a></li>
+<li><a href="#compatibility">Compatibility</a><ul>
+<li><a href="#verification-and-acceptance-criteria">Verification and Acceptance Criteria</a></li>
+</ul>
+</li>
+<li><a href="#implementation-and-evidence">Implementation and Evidence</a></li>
+</ul>
+</div>
+</nav>
+<h2 id="abstract">Abstract</h2>
+<p>RepoYak publishes one A2A Agent Card for each workspace it hosts. Before this specification,
+each card advertised only a single generic skill, leaving callers unable to
+tell what an individual agent is good at. This document defines how a workspace
+author chooses individual Agent Skills to advertise on the card. A skill
+opts in using namespaced keys in its <code>SKILL.md</code> metadata. RepoYak turns
+each opted-in skill into an <code>AgentSkill</code> entry. Skills that don't opt in
+remain private. The README description and generic skill are unchanged.</p>
+<h2 id="status">Status of This Memo</h2>
+<p>This is a published RepoYak implementation specification. It is not an IETF
+publication, does not represent IETF consensus, and does not replace the A2A or
+Agent Skills specifications.</p>
+
+<h2 id="introduction">Introduction</h2>
+<p>RepoYak (<a href="../../docs/host-contract.md">host contract</a>) hosts local workspaces as
+<a href="https://a2a-protocol.org/latest/specification/">A2A</a> agents. For each registered agent, it generates an Agent Card containing:</p>
+<ul>
+<li>a name taken from registration;</li>
+<li>a description taken from the first prose paragraph of the workspace
+  README; and</li>
+<li>one generic skill, followed by zero or more advertised skills. The generic skill has
+  <code>id</code> <code>agentic-workspace</code>, the agent's name as its <code>name</code>,
+  and fixed description and tags.</li>
+</ul>
+<p>Workspaces often contain <a href="https://agentskills.io/specification">Agent Skills</a>, which are
+directories with a <code>SKILL.md</code> file that teach a model to perform a
+specific task. Some skills describe capabilities that the workspace owner
+wants callers to find. Others are internal helpers, such as formatting
+rules, build steps and review checklists, that should not be advertised.</p>
+<h3 id="motivating-scenarios">Motivating Scenarios</h3>
+<p>Without advertised skills, every card describes its agent only as a
+general workspace assistant. Callers must read READMEs, or guess, to
+decide which agent can handle a request. The following scenarios show
+what changes when a workspace advertises specific skills.</p>
+<dl>
+<dt>Cross-repository impact analysis</dt>
+<dd>A library or SDK repository advertises an <code>api-compatibility-check</code>
+  skill: "Given a proposed API change, lists the affected public surfaces
+  and the migration required." When someone proposes a change to a
+  service that the library depends on, an orchestrating agent finds every
+  agent that advertises that skill in a catalog and asks each one. The
+  impact check then needs no hand-maintained list of dependent
+  repositories.</dd>
+<dt>Contributor onboarding</dt>
+<dd>A repository that accepts contributions in a defined form, such as
+  plug-ins, provider configurations or connectors, advertises an
+  onboarding skill: "Creates a new contribution from the repository's
+  templates, validates it and explains validation failures." A caller
+  looking for how to add a contribution is routed straight to the
+  repository that owns the format. The repository's build and release
+  helpers stay unadvertised.</dd>
+<dt>Reporting</dt>
+<dd>A data or telemetry workspace advertises a reporting skill: "Produces
+  periodic usage reports with cited sources." A caller that needs a
+  report finds the agent by the skill's tags and example requests, rather
+  than by knowing in advance which workspace holds the data.</dd>
+</dl>
+<h3 id="why-advertising-is-opt-in">Why Advertising Is Opt-In</h3>
+<p>Publishing every <code>SKILL.md</code> would be wrong for two reasons:</p>
+<ol>
+<li>It would expose internal workspace structure and helper names to any
+   caller that can read the card.</li>
+<li>It would make the card noisy, defeating the purpose of skill-based
+   discovery and routing.</li>
+</ol>
+<p>Advertisement therefore requires an explicit, per-skill choice by the
+workspace author.</p>
+<h3 id="goals">Goals</h3>
+<ul>
+<li>Let a workspace author mark individual skills for advertisement.</li>
+<li>Keep opt-in metadata next to the skill it describes, without a separate
+  manifest.</li>
+<li>Remain a valid Agent Skill under the <a href="https://agentskills.io/specification">Agent Skills specification</a>, so tools that don't
+  know about RepoYak continue to work.</li>
+<li>Map cleanly onto the A2A <code>AgentSkill</code> object.</li>
+<li>Leave README-derived descriptions and the existing generic skill
+  unchanged.</li>
+</ul>
+<h3 id="non-goals">Non-Goals</h3>
+<ul>
+<li>Changing how the model loads or uses skills at run time. Every skill
+  remains available to the model whether or not it is advertised.</li>
+<li>Authorising callers per skill. Advertisement is discovery metadata, not
+  an access-control boundary; see <a href="#security-considerations">Security Considerations</a>.</li>
+</ul>
+<h3 id="notational-conventions">Notational Conventions</h3>
+<p>The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
+"SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and
+"OPTIONAL" in this document are to be interpreted as described in
+<a href="https://www.rfc-editor.org/info/bcp14">BCP 14</a> (<a href="https://www.rfc-editor.org/rfc/rfc2119">RFC 2119</a>,
+<a href="https://www.rfc-editor.org/rfc/rfc8174">RFC 8174</a>) when, and only when, they appear in all
+capitals, as shown here.</p>
+<p>"Skill" means an Agent Skill as defined by the <a href="https://agentskills.io/specification">Agent Skills specification</a>.
+"Advertised skill" means a skill that this document maps onto an
+<code>AgentSkill</code> entry in an <a href="https://a2a-protocol.org/latest/specification/">A2A Agent Card</a>. "Card" means the A2A Agent
+Card that RepoYak generates for one registered agent.</p>
+<h2 id="marking-a-skill-for-advertisement">Marking a Skill for Advertisement</h2>
+<p>The <a href="https://agentskills.io/specification">Agent Skills specification</a> defines an optional <code>metadata</code> field in <code>SKILL.md</code> front
+matter. This field is a map from string keys to string values for
+client-specific data. This document defines keys in that map with the
+<code>repoyak.</code> prefix. The prefix prevents collisions with keys defined by
+other tools and does not claim any wider namespace.</p>
+<p>A skill is advertised if, and only if, its front matter contains the
+<code>repoyak.advertise</code> key with the exact value <code>"true"</code>. Any other value,
+or no key at all, means that the skill is not advertised. Because all
+metadata values are strings, the value is the string "true", not a YAML
+boolean. RepoYak MUST NOT treat other spellings, such as <code>"yes"</code>,
+<code>"True"</code> or <code>"1"</code>, as opt-in. <strong>[ADV-01]</strong></p>
+<p>Example:</p>
+<pre><code class="language-yaml">---
+name: work-iq-telemetry-report
+description: &gt;-
+  Produces monthly WorkIQ usage reports: total users, monthly active
+  users, total calls, and calls by protocol, with cited sources.
+metadata:
+  repoyak.advertise: &quot;true&quot;
+  repoyak.tags: &quot;telemetry, workiq, reporting, usage&quot;
+  repoyak.examples: &gt;-
+    Report WorkIQ usage for November 2026 |
+    Compare monthly active users for the last three months
+---
+</code></pre>
+<h3 id="defined-keys">Defined Keys</h3>
+<dl>
+<dt><code>repoyak.advertise</code></dt>
+<dd>REQUIRED to opt in. The exact string "true" advertises the skill.
+  <strong>[ADV-01]</strong></dd>
+<dt><code>repoyak.tags</code></dt>
+<dd>OPTIONAL. A comma-separated list of keywords. RepoYak trims whitespace
+  around each entry, drops empty entries and de-duplicates the rest
+  case-insensitively, keeping the first occurrence. <strong>[ADV-02]</strong></dd>
+<dt><code>repoyak.examples</code></dt>
+<dd>OPTIONAL. Example requests separated by a vertical bar (<code>|</code>). RepoYak
+  trims whitespace around each entry and drops empty entries. <strong>[ADV-03]</strong></dd>
+<dt><code>repoyak.description</code></dt>
+<dd>OPTIONAL. Card text that overrides the skill's <code>description</code>. Use this
+  key when the description written for the model does not read well to
+  callers. If present, the override MUST contain non-whitespace text;
+  otherwise RepoYak MUST withhold that skill's advertisement and SHOULD
+  warn with its path, rather than silently falling back. <strong>[ADV-04]</strong></dd>
+</dl>
+<p>RepoYak MUST ignore unrecognised keys with the <code>repoyak.</code> prefix so that
+later revisions of this document can add keys. <strong>[ADV-05]</strong></p>
+<p>The <code>name</code> and <code>description</code> fields retain the meaning assigned by
+the <a href="https://agentskills.io/specification">Agent Skills specification</a>. This document does not change that meaning.</p>
+<h2 id="card-generation">Card Generation</h2>
+<h3 id="discovery-scope">Discovery Scope</h3>
+<p>RepoYak already discovers skills by looking for <code>SKILL.md</code> files inside
+the workspace root. It MUST use the same discovery scope for
+advertisement. RepoYak MUST NOT advertise a <code>SKILL.md</code> outside the
+workspace root, including a file reached through a symbolic link or
+junction that resolves outside it. <strong>[ADV-06]</strong></p>
+<p>The current discovery scope excludes repository build/cache directories,
+reparse-point files and directories (including links that point inside the
+root), and stops at 5,000 files. Advertisement reuses that traversal;
+it does not broaden runtime skill discovery.</p>
+<h3 id="mapping-to-agentskill">Mapping to AgentSkill</h3>
+<p>For each advertised skill, RepoYak adds one entry to the card's <code>skills</code>
+array:</p>
+<table>
+<thead>
+<tr>
+<th>AgentSkill field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>The skill's <code>name</code></td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>The skill's <code>name</code></td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td><code>repoyak.description</code> if present; otherwise the skill's <code>description</code></td>
+</tr>
+<tr>
+<td><code>tags</code></td>
+<td>Parsed <code>repoyak.tags</code>; if empty, the single tag <code>skill</code></td>
+</tr>
+<tr>
+<td><code>examples</code></td>
+<td>Parsed <code>repoyak.examples</code>; omitted if empty</td>
+</tr>
+<tr>
+<td><code>inputModes</code></td>
+<td>Omitted, so the card's default input modes apply</td>
+</tr>
+<tr>
+<td><code>outputModes</code></td>
+<td>Omitted, so the card's default output modes apply</td>
+</tr>
+</tbody>
+</table>
+<p><code>tags</code> is required by <a href="https://a2a-protocol.org/latest/specification/">A2A</a>, which is why a default is supplied.
+<strong>[ADV-07]</strong></p>
+<h3 id="the-generic-skill">The Generic Skill</h3>
+<p>The skill with <code>id</code> <code>agentic-workspace</code> (the generic skill) MUST remain the first entry in <code>skills</code>. It
+describes general questions about the workspace and preserves existing
+callers that select it. Advertised skills follow it, sorted by <code>id</code> using
+ordinal comparison so that repeated generation produces identical cards.
+<strong>[ADV-08]</strong></p>
+<p>If an advertised skill's <code>name</code> is <code>agentic-workspace</code>, RepoYak MUST NOT
+advertise it and SHOULD log a warning. <strong>[ADV-09]</strong></p>
+<h3 id="invalid-skills">Invalid Skills</h3>
+<p>RepoYak MUST NOT advertise a skill and SHOULD log a warning naming its
+path when:</p>
+<ul>
+<li>its front matter is not valid <a href="https://yaml.org/spec/1.2.2/">YAML</a>;</li>
+<li><code>name</code> or <code>description</code> is missing or empty, or <code>name</code> does not
+  satisfy the naming rules of the <a href="https://agentskills.io/specification">Agent Skills specification</a>;</li>
+<li>another advertised skill in the same workspace has the same <code>name</code>,
+  compared case-insensitively; in this case, neither skill is advertised;
+  or</li>
+<li><code>metadata</code> is present but is not a map of strings.</li>
+</ul>
+<p>RepoYak MUST NOT advertise any skill in the list above and SHOULD log a
+warning naming its path. <strong>[ADV-10]</strong></p>
+<p>An invalid skill MUST NOT prevent the agent from registering and MUST NOT
+affect other skills. The model can still use the skill at run time;
+advertisement alone is withheld. <strong>[ADV-11]</strong></p>
+<h3 id="limits">Limits</h3>
+<p>To keep cards small:</p>
+<ul>
+<li>at most 32 skills are advertised for each agent, not counting the
+  generic skill, in the order given in
+  <a href="#card-generation">Card Generation</a>, and later skills are dropped
+  (<strong>[ADV-12]</strong>);</li>
+<li>the card <code>description</code> of each skill is truncated to 300 characters,
+  matching the README description rule (<strong>[ADV-13]</strong>);</li>
+<li>at most 10 tags and 5 examples are kept per skill, and each is truncated
+  to 100 characters (<strong>[ADV-14]</strong>).</li>
+</ul>
+<p>Whenever any of these limits is exceeded, RepoYak SHOULD log a warning
+that names the agent, the affected skill (or, for the skill-count limit,
+the skills dropped), and the limit that was applied. It SHOULD log one
+warning per skill for each limit, not one per dropped value. <strong>[ADV-15]</strong></p>
+<p>Truncation applies only to the card. The <code>SKILL.md</code> file is unchanged.
+<strong>[ADV-14]</strong></p>
+<p>For these limits, a character is a Unicode scalar value, not a UTF-16
+code unit. Truncation keeps the first N characters, without an ellipsis,
+and does not split a surrogate pair. Count limits apply after parsing
+(and, for tags, de-duplication); warnings for tag/example length and count
+are separate, at most once per skill for each limit.</p>
+<h3 id="refresh">Refresh</h3>
+<p>RepoYak generates the card when the agent is registered or restarted.
+Re-reading skills when files change is OPTIONAL. A card MAY therefore lag
+behind <code>SKILL.md</code> edits until the agent is restarted. <strong>[ADV-16]</strong></p>
+<h2 id="http-considerations">HTTP Considerations</h2>
+<p>The card is fetched using a GET request to the card's URL. This document
+does not change that URL or how it is found. Clients SHOULD obtain card
+URLs from an AI Catalog entry or from configuration rather than
+constructing them from an agent ID. The per-agent path layout is a RepoYak
+deployment detail and is not part of this specification; see
+<a href="https://www.rfc-editor.org/rfc/rfc8820">BCP 190</a>.</p>
+<p>Advertised skills make the card's content depend on workspace files, so
+the card can change while its URL remains the same. To let clients and
+caches handle that efficiently:</p>
+<ul>
+<li>RepoYak SHOULD send an ETag header field (<a href="https://www.rfc-editor.org/rfc/rfc9110#section-8.8.3">Section 8.8.3 of HTTP</a>) on
+  200 (OK) responses to GET and HEAD requests for the card. The ETag
+  changes whenever the serialised card changes. Clients treat it as
+  opaque. <strong>[ADV-17]</strong></li>
+<li>RepoYak SHOULD honour If-None-Match (<a href="https://www.rfc-editor.org/rfc/rfc9110#section-13.1.2">Section 13.1.2 of HTTP</a>) and
+  respond with 304 (Not Modified) when the card has not changed. <strong>[ADV-18]</strong></li>
+<li>RepoYak SHOULD send a short freshness lifetime, such as
+  <code>Cache-Control: max-age=60</code> (<a href="https://www.rfc-editor.org/rfc/rfc9111#section-5.2.2.1">Section 5.2.2.1 of HTTP Caching</a>), so
+  edits appear within a bounded time without requiring every client to
+  refetch the card on every request. <strong>[ADV-19]</strong></li>
+</ul>
+<p>Conditional GET and HEAD use weak comparison for If-None-Match, including
+weak validators, lists and <code>*</code>, as defined by HTTP. A 304 carries the ETag
+and Cache-Control header fields from the corresponding 200, with no
+content. HEAD returns the same representation headers as GET, without
+content. Clients MUST treat validators as opaque. The freshness lifetime
+governs cached cards, not workspace rescanning: a file edit can remain
+absent from the origin's registration snapshot until restart (ADV-16).</p>
+<p>Example exchange:</p>
+<pre><code class="language-http-message">GET /agents/telemetry/.well-known/agent-card.json HTTP/1.1
+Host: localhost:5180
+Accept: application/json
+
+</code></pre>
+<pre><code class="language-http-message">HTTP/1.1 200 OK
+Content-Type: application/json
+Cache-Control: max-age=60
+ETag: &quot;c3-7f2a&quot;
+X-Content-Type-Options: nosniff
+
+{
+  &quot;name&quot;: &quot;telemetry&quot;,
+  &quot;description&quot;: &quot;WorkIQ usage telemetry and reporting.&quot;,
+  &quot;skills&quot;: [
+    {
+      &quot;id&quot;: &quot;agentic-workspace&quot;,
+      &quot;name&quot;: &quot;telemetry&quot;,
+      &quot;description&quot;: &quot;An agentic assistant grounded in [...]&quot;,
+      &quot;tags&quot;: [&quot;agent&quot;, &quot;knowledge&quot;, &quot;skills&quot;, &quot;tools&quot;]
+    },
+    {
+      &quot;id&quot;: &quot;work-iq-telemetry-report&quot;,
+      &quot;name&quot;: &quot;work-iq-telemetry-report&quot;,
+      &quot;description&quot;: &quot;Produces monthly WorkIQ usage reports [...]&quot;,
+      &quot;tags&quot;: [&quot;telemetry&quot;, &quot;workiq&quot;, &quot;reporting&quot;, &quot;usage&quot;],
+      &quot;examples&quot;: [
+        &quot;Report WorkIQ usage for November 2026&quot;,
+        &quot;Compare monthly active users for the last three months&quot;
+      ]
+    }
+  ]
+}
+</code></pre>
+<p>The JSON content above is abbreviated. "[...]" marks shortened strings,
+and card fields not affected by this document are omitted.</p>
+<p>A later conditional request:</p>
+<pre><code class="language-http-message">GET /agents/telemetry/.well-known/agent-card.json HTTP/1.1
+Host: localhost:5180
+If-None-Match: &quot;c3-7f2a&quot;
+
+</code></pre>
+<pre><code class="language-http-message">HTTP/1.1 304 Not Modified
+Cache-Control: max-age=60
+ETag: &quot;c3-7f2a&quot;
+
+</code></pre>
+<h2 id="caller-behaviour">Caller Behaviour</h2>
+<p>Callers MAY use advertised skills to decide which agent should receive a
+request, for example by matching tags or examples. Callers MUST NOT assume
+that an advertised skill is the only thing an agent can do or that a skill
+missing from the card is unavailable. The generic skill still covers the
+whole workspace. <strong>[ADV-20]</strong></p>
+<p>A2A messages do not require a caller to name a skill. This document does
+not add skill selection to messages. An advertised skill is a hint for
+routing and discovery, not a call target. <strong>[ADV-21]</strong></p>
+<h2 id="security-considerations">Security Considerations</h2>
+<p>Advertisement is disclosure. Any caller that can fetch the card learns
+the names, descriptions, tags and examples of advertised skills. Authors
+SHOULD write those fields for that audience and MUST NOT put secrets,
+internal host names, people's names or customer data in them. <strong>[ADV-22]</strong> The opt-in
+rule in <a href="#marking-a-skill-for-advertisement">Marking a Skill for Advertisement</a> prevents anything from being disclosed accidentally.</p>
+<p>Advertisement grants nothing. RepoYak's trust boundary
+(<a href="../../docs/host-contract.md">host contract</a>) is unchanged: every caller that can reach the agent
+can ask it to do anything the workspace allows, whether or not a skill is
+advertised. Callers and operators MUST NOT treat the advertised list as a
+permission list. <strong>[ADV-23]</strong></p>
+<p>Skill metadata is workspace content that may be written by anyone who can
+commit to the workspace. Text copied into the card can mislead callers or
+the models that read cards, creating the risk of prompt injection through
+descriptions. Callers that pass card text to a model SHOULD treat it as
+untrusted data. The limits in <a href="#card-generation">Card Generation</a> bound the size of that text
+but do not make it safe. <strong>[ADV-24]</strong></p>
+<p>The containment rule in <a href="#card-generation">Card Generation</a> prevents a link inside the
+workspace from causing RepoYak to advertise a skill from elsewhere on the
+host.</p>
+<h2 id="privacy-considerations">Privacy Considerations</h2>
+<p>Advertised skills can reveal what a workspace owner works on. A card served
+only on a loopback interface limits who can read it. Operators that expose
+RepoYak more widely SHOULD review advertised skills first. <strong>[ADV-25]</strong></p>
+<h2 id="compatibility">Compatibility</h2>
+<ul>
+<li>Workspaces with no opted-in skills produce cards whose <code>skills</code> array
+  is exactly as before. <strong>[ADV-26]</strong></li>
+<li><code>SKILL.md</code> files that use the new keys remain valid under
+  the <a href="https://agentskills.io/specification">Agent Skills specification</a>; other tools ignore unknown <code>metadata</code> keys.
+  <strong>[ADV-27]</strong></li>
+<li>Cards remain valid under <a href="https://a2a-protocol.org/latest/specification/">A2A</a>.
+  <strong>[ADV-28]</strong></li>
+</ul>
+<h3 id="verification-and-acceptance-criteria">Verification and Acceptance Criteria</h3>
+<p>The following cases are acceptance criteria for an implementation. The
+repository's existing test conventions determine their fixture and test
+method; each case MUST be covered by an automated test unless it is
+explicitly identified as caller guidance. <strong>[ADV-29]</strong></p>
+<table>
+<thead>
+<tr>
+<th>Requirement</th>
+<th>Acceptance case</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ADV-01</td>
+<td>A skill with <code>repoyak.advertise: "true"</code> is included; absent, <code>"yes"</code>, <code>"True"</code>, <code>"1"</code> and YAML boolean <code>true</code> do not opt in.</td>
+</tr>
+<tr>
+<td>ADV-02 through ADV-05</td>
+<td>Tags are trimmed, empty entries dropped and duplicates removed case-insensitively with the first retained; examples are split on <code>|</code>, trimmed and emptied entries dropped; the override description is used; unknown <code>repoyak.*</code> keys are ignored.</td>
+</tr>
+<tr>
+<td>ADV-06</td>
+<td>Discovery finds eligible skills inside the workspace and excludes an outside-root skill reached through a symbolic link or junction.</td>
+</tr>
+<tr>
+<td>ADV-07 through ADV-09</td>
+<td>Card fields match the mapping, including default tag <code>skill</code> and omitted <code>inputModes</code>/<code>outputModes</code>; the generic skill remains first; advertised skills are ordinally sorted; a conflicting <code>agentic-workspace</code> skill is omitted and warns.</td>
+</tr>
+<tr>
+<td>ADV-10 through ADV-11</td>
+<td>Malformed YAML, invalid required fields/name, case-insensitive duplicate names and non-string metadata are withheld and warned; both skills in a duplicate-name pair are omitted; registration and valid sibling skills still work, and runtime skill loading is unchanged.</td>
+</tr>
+<tr>
+<td>ADV-12 through ADV-15</td>
+<td>Test at and above each count/length limit; enforce 32 advertised skills, 300-character descriptions, 10 tags, 5 examples and 100 characters per tag/example; warnings identify the agent, affected/dropped skill(s) and limit, once per skill per limit.</td>
+</tr>
+<tr>
+<td>ADV-16</td>
+<td>Card generation reflects skill metadata at registration/restart; changes made after registration are reflected after restart.</td>
+</tr>
+<tr>
+<td>ADV-17 through ADV-19</td>
+<td>Card GET/HEAD responses provide stable ETags for unchanged serialized cards, changed ETags after card changes, conditional 304 responses for matching validators, and <code>Cache-Control: max-age=60</code>.</td>
+</tr>
+<tr>
+<td>ADV-20 through ADV-25</td>
+<td>Caller, author and operator guidance: advertisement is not authorization, missing skills do not imply inability, card text is untrusted disclosure, and exposed cards should be reviewed. These are normative usage/security constraints, not RepoYak runtime test cases.</td>
+</tr>
+<tr>
+<td>ADV-26 through ADV-28</td>
+<td>A workspace without opted-in skills retains the previous card's skill list; metadata remains valid Agent Skills data and generated cards remain valid A2A Agent Cards.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="implementation-and-evidence">Implementation and Evidence</h2>
+<p>The implementation has the following shape:</p>
+<ul>
+<li><code>RepositoryKnowledge.SkillDirectories</code> finds <code>SKILL.md</code> files, and a sibling
+  method returns parsed front matter and applies the advertisement rules.</li>
+<li><code>AgentCards.Create</code> builds the <code>skills</code> array and accepts the
+  advertised skills as an additional parameter.</li>
+<li><code>AgentRegistry</code> calls both when it registers an agent and logs the
+  warnings described in <a href="#card-generation">Card Generation</a>.</li>
+</ul>
+<p>Implementation evidence is mapped in
+<a href="../../docs/advertised-skills-evidence.md">advertised-skills-evidence.md</a>.</p>
+  </main>
+  <footer>Published 22 December 2026. Lifecycle metadata is maintained in the RepoYak RFC registry.</footer>
+</body>
+</html>

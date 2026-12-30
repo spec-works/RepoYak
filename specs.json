@@ -1,7 +1,7 @@
 {
   "linkset": [
     {
-      "href": "https://github.com/spec-works/RepoYak/blob/main/docs/proposals/advertised-skills.md",
+      "href": "https://github.com/spec-works/RepoYak/blob/main/rfcs/published/rfc-0002.html",
       "type": "text/html",
       "rel": "describedby",
       "title": "RepoYak Advertised Workspace Skills (ADV-01 through ADV-29)"

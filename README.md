@@ -27,7 +27,7 @@ Repository-native issues, milestones and change evidence live in the [OKF engine
 using the local IssuesSkill profile. Source implementation, integration and publication are tracked separately.
 The [generated changelog](docs/changelog.md) projects reconstructed releases and completed milestone Changes.
 
-Design material: [persistent task and session history proposal](docs/proposals/persistent-task-and-session-history.html),
+Implementation contract: [RFC-0003: Persistent Task and Session History](rfcs/published/rfc-0003.html),
 the published [RepoYak A2A host RFC](rfcs/published/rfc-0001.html), the draft
 [secret management](rfcs/drafts/secret-management.html), plus
 [authenticated A2A agents](rfcs/drafts/authenticated-a2a.html), and the
