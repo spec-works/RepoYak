@@ -16,6 +16,20 @@ if (args is ["--version"])
 
 var hostOptions = RepoYak.Api.HostOptions.Parse(args);
 args = hostOptions.Arguments;
+if (args.Length > 0 && args[0] == "secret")
+{
+    try
+    {
+        Environment.ExitCode = await SecretCommands.RunAsync(args, CompositeSecretProvider.CreateDefault(),
+            Console.In, Console.Out, Console.Error, SecretCommands.ReadHidden);
+    }
+    catch (PlatformNotSupportedException exception)
+    {
+        Console.Error.WriteLine(exception.Message);
+        Environment.ExitCode = 1;
+    }
+    return;
+}
 var port = hostOptions.Port;
 var pipeName = AgentAdmin.PipeName(port, hostOptions.ConfigPath);
 if (args.Length > 0 && args[0] is "add" or "remove" or "stop" or "list")
